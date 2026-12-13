@@ -27,7 +27,7 @@ brew install openclaw/tap/clawdex
 Or build locally:
 
 ```bash
-GOTOOLCHAIN=go1.27.3+auto go install github.com/openclaw/clawdex/cmd/clawdex@latest
+GOTOOLCHAIN=go1.27.5+auto go install github.com/openclaw/clawdex/cmd/clawdex@latest
 ```
 
 ```bash

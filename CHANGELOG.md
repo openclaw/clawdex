@@ -6,6 +6,10 @@
 
 - Update CrawlKit to v0.17.3 for consistency with the crawler family.
 
+### Security
+
+- Build with Go 1.27.5 to fix reachable standard-library vulnerabilities while retaining the Go 1.27.0 minimum.
+
 ## 0.4.2 - 2026-10-23
 
 **Highlights:** Preserve concurrent contact and note writes, and keep distinct same-name imported contacts separate.
