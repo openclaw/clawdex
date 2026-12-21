@@ -134,12 +134,7 @@ func ReadPath(path string) ([]byte, error) {
 }
 
 func readPathRoot(abs string) (string, string, error) {
-	volume := filepath.VolumeName(abs)
-	root := volume + string(filepath.Separator)
-	if volume == "" {
-		root = string(filepath.Separator)
-	}
-	anchor := root
+	anchor := filepath.VolumeName(abs) + string(filepath.Separator)
 	for _, candidate := range readPathAnchors() {
 		candidateAbs, err := filepath.Abs(candidate)
 		if err != nil {
@@ -217,8 +212,10 @@ func ValidateAtomicWrite(root, relative string) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
-	parentsExist, err := validateDirectoryPlan(r, filepath.Dir(clean))
-	if err != nil || !parentsExist {
+	if err := checkDirectoryComponents(r, filepath.Dir(clean)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
 	}
 	return rejectSymlinkLeaf(r, clean)
@@ -479,29 +476,6 @@ func ensureDirectories(root *os.Root, path string, perm os.FileMode) error {
 	return nil
 }
 
-func validateDirectoryPlan(root *os.Root, path string) (bool, error) {
-	if path == "." {
-		return true, nil
-	}
-	for _, prefix := range prefixes(path) {
-		info, err := root.Lstat(prefix)
-		switch {
-		case err == nil:
-			if info.Mode()&os.ModeSymlink != 0 {
-				return false, fmt.Errorf("path contains symbolic link: %s", prefix)
-			}
-			if !info.IsDir() {
-				return false, fmt.Errorf("path component is not a directory: %s", prefix)
-			}
-		case errors.Is(err, os.ErrNotExist):
-			return false, nil
-		default:
-			return false, err
-		}
-	}
-	return true, nil
-}
-
 func rejectSymlinkLeaf(root *os.Root, path string) error {
 	info, err := root.Lstat(path)
 	switch {
@@ -527,10 +501,7 @@ func createTemp(root *os.Root, parent, base string) (string, *os.File, error) {
 			return "", nil, err
 		}
 		name := "." + base + ".tmp-" + hex.EncodeToString(random[:])
-		path := name
-		if parent != "." {
-			path = filepath.Join(parent, name)
-		}
+		path := filepath.Join(parent, name)
 		f, err := root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			return path, f, nil
@@ -547,11 +518,7 @@ func prefixes(path string) []string {
 	out := make([]string, 0, len(parts))
 	current := ""
 	for _, part := range parts {
-		if current == "" {
-			current = part
-		} else {
-			current = filepath.Join(current, part)
-		}
+		current = filepath.Join(current, part)
 		out = append(out, current)
 	}
 	return out

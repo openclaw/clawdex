@@ -1,6 +1,6 @@
 # Quickstart
 
-Five minutes from a fresh install to a populated, committed contact index.
+Create a local contact archive, add a note and export a vCard.
 
 ## 1. Install
 
@@ -19,7 +19,7 @@ markdown repo** that you own. Contacts stay local by default. If you want Git
 backup or multi-device sync, use a private remote such as:
 
 ```text
-https://github.com/<you>/backup-clawdex.git
+https://github.com/your-account/backup-clawdex.git
 ```
 
 Create that empty private repo on GitHub first if you want backup — it's where
@@ -29,14 +29,12 @@ your data will back up to.
 
 ```bash
 clawdex init ~/.clawdex/contacts
-clawdex config set repo_path ~/.clawdex/contacts
-clawdex config set git.remote https://github.com/<you>/backup-clawdex.git
 ```
 
 You can also set the backup remote during initialization:
 
 ```bash
-clawdex init ~/.clawdex/contacts --remote https://github.com/<you>/backup-clawdex.git
+clawdex init ~/.clawdex/contacts --remote https://github.com/your-account/backup-clawdex.git
 ```
 
 `init` writes:
@@ -119,7 +117,7 @@ clawdex import discrawl --min-messages 4 --dry-run
 ```bash
 clawdex git status
 clawdex git commit -m "sync: import apple + google"
-clawdex git push
+clawdex git push  # only with a configured remote
 ```
 
 `git status` is a thin wrapper over `git -C <repo> status --short --branch`.
@@ -138,7 +136,7 @@ Contacts, and most other address books. See [vCard Export](vcard-export.md).
 
 ## Where next
 
-- **The four pillars.** [People](people.md), [Notes](notes.md),
+- **Contacts.** [People](people.md), [Notes](notes.md),
   [Avatars](avatars.md), [Imports](imports.md).
 - **Flow.** [Search](search.md), [Timeline](timeline.md),
   [Git Sync](git-sync.md), [vCard Export](vcard-export.md).

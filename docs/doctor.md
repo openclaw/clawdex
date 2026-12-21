@@ -28,8 +28,8 @@ Fields:
 - `repo_path` — which contacts data repo is in use (after `--repo`,
   `CLAWDEX_REPO`, and config resolution).
 - `remote`, `people`, `git_dirty` — sanity numbers.
-- `avatar_problems` — count of person records whose avatar metadata
-  doesn't match what's on disk (file gone, sha256 mismatch). Only printed
+- `avatar_problems` — number of problems found when avatar metadata
+  differs from the file on disk. One avatar can have multiple problems. Printed
   when non-zero.
 
 ## What `--repair` repairs
@@ -44,16 +44,20 @@ person IDs, names, or timestamps and missing note IDs, person IDs, timestamps,
 kinds, or sources also require repair, even in valid YAML. The
 repair pass:
 
-1. Salvages known scalar keys: `id`, `name`, `created_at`, and the note
+1. Salvages top-level scalar keys including `id`, `name`, `created_at`, and the note
    fields (`kind`, `source`, `occurred_at`, `topics`).
 2. Generates a missing UUID-based `id` and infers missing
    `created_at`/`updated_at` from the file mtime.
-3. Preserves the Markdown body verbatim.
+3. Preserves the Markdown prose. Nested fields such as `apple.id` cannot
+   replace a contact’s top-level ID during salvage. If two IDs appear in
+   an Apple or Google mapping and the top-level ID is missing, Clawdex
+   can recover a unique `person_<UUID>`. Resolve ambiguous duplicates by
+   hand before retrying.
 4. Copies the original damaged file under `.clawdex/repairs/` so nothing
-   is lost. Each repair gets a unique backup directory, including repairs in
-   the same second.
+   is lost when backups are enabled. Each repair gets a unique directory.
 5. Appends the unsalvageable scrap to the body under a `## Recovered
-   metadata` heading, so you can finish the cleanup by hand.
+   metadata` heading. The block survives another edit in the same command,
+   including a contact import.
 
 ### 2. Stale avatar metadata
 

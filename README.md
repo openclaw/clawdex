@@ -1,18 +1,9 @@
-# 🧩 clawdex
+# clawdex
 
 ![clawdex banner](docs/assets/readme-banner.jpg)
 
-Local-first contact crawler and markdown archive CLI.
-
-`clawdex` is a local-first contact crawler and markdown archive CLI. The app lives in this
-repo; your contacts live in a separate private Git-backed markdown repo.
-
-Contacts stay local by default. To back up or sync across machines, configure a
-private Git remote you own:
-
-```bash
-https://github.com/<you>/backup-clawdex.git
-```
+Clawdex stores contacts and notes as Markdown in a separate Git repository.
+Your files stay local unless you push them to a remote you control.
 
 ## Setup
 
@@ -32,14 +23,12 @@ GOTOOLCHAIN=go1.27.5+auto go install github.com/openclaw/clawdex/cmd/clawdex@lat
 
 ```bash
 clawdex init ~/.clawdex/contacts
-clawdex config set repo_path ~/.clawdex/contacts
-clawdex config set git.remote https://github.com/<you>/backup-clawdex.git
 ```
 
-Or set the backup remote during initialization:
+For Git backup, create a private repository and pass its URL during initialization.
 
 ```bash
-clawdex init ~/.clawdex/contacts --remote https://github.com/<you>/backup-clawdex.git
+clawdex init ~/.clawdex/contacts --remote https://github.com/your-account/backup-clawdex.git
 ```
 
 `init` creates a data repo:
@@ -68,7 +57,7 @@ clawdex search dinner
 clawdex export vcard --all --include-avatars -o contacts.vcf
 clawdex git status
 clawdex git commit -m "sync: update contacts"
-clawdex git push
+clawdex git push  # requires a configured remote
 ```
 
 ## Imports And Sync Safety
@@ -78,8 +67,8 @@ Apple and Google imports write only to the local markdown data repo.
 ```bash
 clawdex import apple --dry-run
 clawdex import apple --avatars
-clawdex import google --account steipete@gmail.com --dry-run
-clawdex import google --account steipete@gmail.com --avatars --dry-run
+clawdex import google --account you@example.com --dry-run
+clawdex import google --account you@example.com --avatars --dry-run
 clawdex import birdclaw --min-messages 4 --dry-run
 clawdex import discrawl --min-messages 4 --dry-run
 ```
@@ -138,7 +127,7 @@ people/
     avatars/
       avatar.jpg
     notes/
-      2026-05-08T09-15-00Z-whatsapp.md
+      2026-05-08T09-15-00Z-dm.md
     attachments/
 index/
   emails.json

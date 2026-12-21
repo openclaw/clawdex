@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep a contact’s original ID and recovered metadata when an import repairs damaged Markdown and updates the same contact. Stop repair if conflicting IDs cannot be distinguished.
+- Prevent text and email queries containing digits from selecting an unrelated contact by phone when adding notes or editing people.
+- Refresh Kong to 1.17.0, YAML to 3.0.6 and x/sys to 0.51.0. Update CI tools.
+- Refresh the documentation viewer to Marked 18.4.2, highlight.js 11.13.0 and DOMPurify 3.5.2.
 - Batch main CodeQL analysis weekly while preserving PR and manual scans.
 
 - Update CrawlKit to v0.17.3 for consistency with the crawler family.

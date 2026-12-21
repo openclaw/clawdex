@@ -50,7 +50,7 @@ func TestPersonRepairSalvagesBrokenFrontmatter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.Needed || p.ID != "person_1" || p.Name != "Ada Lovelace" {
+	if !report.Needed || p.ID != "person_1" || p.Name != "Ada Lovelace" || p.Body != "# Ada\n" {
 		t.Fatalf("repair = %#v person = %#v", report, p)
 	}
 	if err := RepairPerson(dir, path, filepath.Join(dir, ".clawdex", "repairs"), p, report, true); err != nil {
@@ -187,10 +187,77 @@ func TestNoteRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSalvageMisindentedPersonID(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "person.md")
+	const id = "person_01234567-89ab-4cde-8f01-23456789abcd"
+	for _, source := range []string{"apple", "google"} {
+		front := "name: Ada\n" + source + ":\n  id: external\n  id: " + id
+		if err := os.WriteFile(path, []byte("---\n"+front+"\n---\n# Ada\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		person, report, err := ReadPerson(root, path)
+		if err != nil || !report.Needed || person.ID != id {
+			t.Errorf("%s: id = %q, %v", source, person.ID, err)
+		}
+	}
+	if _, err := misplacedPersonID("apple:\n  id: first\n  id: second"); err == nil {
+		t.Fatal("accepted ambiguous external IDs")
+	}
+	conflict := "---\ngoogle:\n  resource: people/123\n  id: " + id + "\ntags: invalid\n---\n"
+	if err := os.WriteFile(path, []byte(conflict), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadPerson(root, path); err == nil {
+		t.Fatal("a lone nested ID cannot safely identify the contact")
+	}
+	const missing = "---\napple:\n  id: external_123\nid: '' # assigned on repair\ntags: [unfinished\n---\n"
+	if err := os.WriteFile(path, []byte(missing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, report, err := ReadPerson(root, path); err != nil || !report.Needed || !strings.HasPrefix(p.ID, "person_") {
+		t.Errorf("missing person ID: %q, %v", p.ID, err)
+	}
+	if n, report, err := ReadNote(root, path); err != nil || !report.Needed || !strings.HasPrefix(n.ID, "note_") {
+		t.Errorf("missing note ID: %q, %v", n.ID, err)
+	}
+}
+
+func TestSalvageFindsTopLevelAfterIndentedFirstField(t *testing.T) {
+	for _, front := range []string{
+		"'id': person_ada\n\"name\": Ada",
+		"  name: Ada\nid: person_ada",
+		"  id: person_ada\nname: Ada",
+		"name: Ada\n  id: person_ada",
+		"id: person_ada\nname: Ada\nnotes: |\n  id: prose",
+		"name: Ada\ntags:\n  - friend\n  id: person_ada",
+		"name: Ada\ntags:\n  - friend\n    id: person_ada",
+		"name: Ada\nsort_name:\n  id: person_ada",
+		"name: Ada\ntags: [friend]\n  id: person_ada",
+		"name: Ada\ntags: [unfinished\n  id: person_ada",
+		"apple:\n    last_seen_at: 2026-01-01\n  id: person_ada\nname: Ada",
+		"source:\n  id: crm-42\nid: person_ada\nname: Ada",
+		"id: person_ada # prior contact\nid: 'person_ada'\nname: Ada",
+		"name: Ada\napple: {id: apple_id}\n  id: person_ada",
+		"apple: &ref\n  id: source\nid: person_ada\nname: Ada",
+		"google: !!map\n  id: source\nid: person_ada\nname: Ada",
+	} {
+		contact := salvagePerson(front + "\napple:\n  id: external_123\ntags: [unfinished")
+		if contact.ID != "person_ada" || contact.Name != "Ada" {
+			t.Errorf("salvage %q = %q, %q", front, contact.ID, contact.Name)
+		}
+	}
+}
+
 func TestReadNoteRepairAndDefaults(t *testing.T) {
+	for _, damaged := range []string{"topics: [unfinished\n  id: note_1", "topics:\n  - \"work: follow-up\"\n    id: note_1"} {
+		if n := salvageNote(damaged); n.ID != "note_1" {
+			t.Errorf("salvaged note id = %q", n.ID)
+		}
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "note.md")
-	body := "---\nid: note_1\nperson_id: person_1\noccurred_at: 2026-05-08\ncaptured_at: 2026-05-08T09:00:00Z\ntopics: [one, two\n---\nBody\n"
+	body := "---\n\"id\": note_1\nperson_id: person_1\noccurred_at: 2026-05-08\ncaptured_at: 2026-05-08T09:00:00Z\ntopics: [one, two\n---\nBody\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +265,7 @@ func TestReadNoteRepairAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.Needed || n.ID != "note_1" || n.Kind != "note" || n.Source != "manual" || n.Privacy != "normal" {
+	if !report.Needed || n.ID != "note_1" || n.Kind != "note" || n.Source != "manual" || n.Privacy != "normal" || n.Body != "Body\n" {
 		t.Fatalf("note=%#v report=%#v", n, report)
 	}
 }

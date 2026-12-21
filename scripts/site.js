@@ -1,11 +1,4 @@
 (function () {
-  const KNOWN = new Set([
-    "index", "install", "quickstart",
-    "people", "notes", "timeline", "search", "avatars",
-    "imports", "vcard-export", "git-sync",
-    "markdown-storage", "doctor", "config",
-    "RELEASING"
-  ]);
   const TAB_LABEL = {
     "index": "overview",
     "install": "install",
@@ -92,21 +85,21 @@
     document.querySelectorAll("aside.tabs a.tab").forEach(a => {
       a.classList.toggle("active", a.dataset.slug === slug);
     });
-    card.dataset.tab = TAB_LABEL[slug] || slug;
-    const file = (slug === "RELEASING") ? "RELEASING.md" : (slug + ".md");
-    metaSlug.textContent = "docs/" + file;
-    metaLink.href = `https://github.com/openclaw/clawdex/blob/main/docs/${file}`;
+    card.dataset.tab = TAB_LABEL[slug];
+    const file = `docs/${slug}.md`;
+    metaSlug.textContent = file;
+    metaLink.href = `https://github.com/openclaw/clawdex/blob/main/${file}`;
+    return file;
   }
 
   async function load(slug) {
     const request = ++activeLoad;
-    setActive(slug);
+    const file = setActive(slug);
     showMessage("flipping to " + slug + "…");
     let md = cache.get(slug);
     if (!md) {
       try {
-        const file = (slug === "RELEASING") ? "RELEASING.md" : (slug + ".md");
-        const res = await fetch("docs/" + file, { headers: { "Accept": "text/plain" } });
+        const res = await fetch(file, { headers: { "Accept": "text/plain" } });
         if (!res.ok) throw new Error(res.status + " " + res.statusText);
         md = await res.text();
         if (request !== activeLoad) return;
@@ -146,7 +139,7 @@
 
   function route() {
     const h = location.hash.replace(/^#\/?/, "").split("#")[0] || "index";
-    const slug = KNOWN.has(h) ? h : "index";
+    const slug = Object.hasOwn(TAB_LABEL, h) ? h : "index";
     load(slug);
   }
 

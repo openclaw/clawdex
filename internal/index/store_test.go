@@ -1166,3 +1166,26 @@ func writeTestPNG(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 }
+
+func TestImportKeepsRecoveredPersonMetadata(t *testing.T) {
+	r := testRepo(t)
+	path := filepath.Join(r.PeopleDir(), "ada", "person.md")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const broken = "id: person_ada\nname: Ada\napple:\n  id: external_123\ntags: [unfinished"
+	if err := os.WriteFile(path, []byte("---\n"+broken+"\n---\nKeep this body.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contacts := []model.SourceContact{{Name: "Ada", ExternalID: "external_123", Emails: []model.ContactValue{{Value: "ada@example.com"}}}}
+	if _, err := New(r).ImportContacts("apple", contacts, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, report, err := markdown.ReadPerson(r.Path, path)
+	if err != nil || report.Needed || got.ID != "person_ada" || got.Apple.ID != "external_123" {
+		t.Errorf("id=%q apple=%q report=%v err=%v", got.ID, got.Apple.ID, report, err)
+	}
+	if !strings.Contains(got.Body, "Keep this body.") || strings.Count(got.Body, broken) != 1 {
+		t.Errorf("recovered body = %q", got.Body)
+	}
+}

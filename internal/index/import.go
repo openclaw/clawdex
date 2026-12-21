@@ -1,6 +1,7 @@
 package index
 
 import (
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -50,7 +51,7 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 			setExternal(&p, source, contact, now)
 			change := model.ImportChange{Action: "create", PersonID: p.ID, Name: p.Name, Source: contact}
 			if !opts.DryRun {
-				created, err := s.createImportedPerson(p)
+				created, err := s.createPerson(p)
 				if err != nil {
 					return nil, err
 				}
@@ -71,7 +72,7 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 				change.Path = created.Path
 				people = append(people, created)
 			} else {
-				dir, err := s.uniquePersonDir(model.Slug(p.Name))
+				dir, _, err := uniquePath(s.Repo.PeopleDir(), model.Slug(p.Name), "", 0)
 				if err != nil {
 					return nil, err
 				}
@@ -89,7 +90,7 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 		p := people[idx]
 		beforeEmails := len(p.Emails)
 		beforePhones := len(p.Phones)
-		beforeTags := append([]string(nil), p.Tags...)
+		beforeTags := slices.Clone(p.Tags)
 		beforeAccounts := cloneAccounts(p.Accounts)
 		beforeSources := cloneSources(p.Sources)
 		beforeApple := p.Apple
@@ -118,8 +119,8 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 			}
 		}
 		externalChanged := p.Apple != beforeApple || p.Google != beforeGoogle
-		tagsChanged := strings.Join(beforeTags, "\x00") != strings.Join(p.Tags, "\x00")
-		accountsChanged := !accountsEqual(beforeAccounts, p.Accounts)
+		tagsChanged := !slices.Equal(beforeTags, p.Tags)
+		accountsChanged := !maps.EqualFunc(beforeAccounts, p.Accounts, slices.Equal[[]string])
 		sourcesChanged := !reflect.DeepEqual(beforeSources, p.Sources)
 		if len(p.Emails) == beforeEmails && len(p.Phones) == beforePhones && !tagsChanged && !accountsChanged && !sourcesChanged && !externalChanged && !avatarChanged {
 			continue
@@ -168,6 +169,7 @@ func valueOwnedByOtherPerson(people []model.Person, idx int, key string, has fun
 }
 
 func matchContact(people []model.Person, contact model.SourceContact, matchNames bool) int {
+	contact.Accounts = cleanAccounts(contact.Accounts)
 	for i, p := range people {
 		if accountsOverlap(p.Accounts, contact.Accounts) {
 			return i
@@ -187,14 +189,14 @@ func matchContact(people []model.Person, contact model.SourceContact, matchNames
 	}
 	for i, p := range people {
 		for _, email := range contact.Emails {
-			if model.NormalizeEmail(email.Value) != "" && personHasEmail(p, model.NormalizeEmail(email.Value)) {
+			if key := model.NormalizeEmail(email.Value); key != "" && personHasEmail(p, key) {
 				return i
 			}
 		}
 	}
 	for i, p := range people {
 		for _, phone := range contact.Phones {
-			if model.NormalizePhone(phone.Value) != "" && personHasPhone(p, model.NormalizePhone(phone.Value)) {
+			if key := model.NormalizePhone(phone.Value); key != "" && personHasPhone(p, key) {
 				return i
 			}
 		}
@@ -202,8 +204,9 @@ func matchContact(people []model.Person, contact model.SourceContact, matchNames
 	if !matchNames {
 		return -1
 	}
+	name := model.NormalizeName(contact.Name)
 	for i, p := range people {
-		if model.NormalizeName(p.Name) != "" && model.NormalizeName(p.Name) == model.NormalizeName(contact.Name) && !sourceIdentityConflicts(p, contact) {
+		if name != "" && model.NormalizeName(p.Name) == name && !sourceIdentityConflicts(p, contact) {
 			return i
 		}
 	}
@@ -226,7 +229,7 @@ func sourceIdentityConflicts(p model.Person, contact model.SourceContact) bool {
 	}
 	// matchContact already found no overlapping account, so existing accounts
 	// for the same service belong to a different source identity.
-	for service := range cleanAccounts(contact.Accounts) {
+	for service := range contact.Accounts {
 		if len(p.Accounts[service]) > 0 {
 			return true
 		}
@@ -235,22 +238,9 @@ func sourceIdentityConflicts(p model.Person, contact model.SourceContact) bool {
 }
 
 func sourceValues(values []model.ContactValue, source string, normalize func(string) string) []model.ContactValue {
-	out := make([]model.ContactValue, 0, len(values))
-	seen := map[string]bool{}
-	for _, value := range values {
-		key := normalize(value.Value)
-		if key == "" || seen[key] {
-			continue
-		}
-		value.Source = source
-		if value.Label == "" {
-			value.Label = "other"
-		}
-		if len(out) == 0 {
-			value.Primary = true
-		}
-		out = append(out, value)
-		seen[key] = true
+	out := appendMissingValues(nil, values, source, normalize)
+	if len(out) > 0 {
+		out[0].Primary = true
 	}
 	return out
 }
@@ -315,26 +305,14 @@ func mergeAccounts(existing map[string][]string, incoming map[string][]string) m
 	return existing
 }
 
-func appendMissingStrings(existing []string, incoming []string) []string {
-	seen := map[string]bool{}
-	for _, value := range existing {
-		seen[strings.ToLower(strings.TrimSpace(value))] = true
-	}
-	for _, value := range incoming {
-		value = strings.TrimSpace(value)
-		key := strings.ToLower(value)
-		if value == "" || seen[key] {
-			continue
-		}
-		existing = append(existing, value)
-		seen[key] = true
-	}
-	slices.Sort(existing)
-	return existing
+func appendMissingStrings(existing, incoming []string) []string {
+	return appendMissingNormalizedStrings(existing, incoming, func(s string) string {
+		return strings.ToLower(strings.TrimSpace(s))
+	})
 }
 
-func accountsOverlap(existing map[string][]string, incoming map[string][]string) bool {
-	for service, values := range cleanAccounts(incoming) {
+func accountsOverlap(existing, incoming map[string][]string) bool {
+	for service, values := range incoming {
 		current := existing[service]
 		for _, value := range values {
 			for _, cur := range current {
@@ -347,42 +325,25 @@ func accountsOverlap(existing map[string][]string, incoming map[string][]string)
 	return false
 }
 
-func accountsEqual(a, b map[string][]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for service, av := range a {
-		bv := b[service]
-		if len(av) != len(bv) {
-			return false
-		}
-		if !slices.Equal(av, bv) {
-			return false
-		}
-	}
-	return true
-}
-
 func appendMissingValues(existing []model.ContactValue, incoming []model.ContactValue, source string, normalize func(string) string) []model.ContactValue {
+	if len(incoming) == 0 {
+		return existing
+	}
+	seen := make(map[string]bool, len(existing)+len(incoming))
+	for _, value := range existing {
+		seen[normalize(value.Value)] = true
+	}
 	for _, value := range incoming {
 		key := normalize(value.Value)
-		if key == "" {
+		if key == "" || seen[key] {
 			continue
 		}
-		found := false
-		for _, cur := range existing {
-			if normalize(cur.Value) == key {
-				found = true
-				break
-			}
+		value.Source = source
+		if value.Label == "" {
+			value.Label = "other"
 		}
-		if !found {
-			value.Source = source
-			if value.Label == "" {
-				value.Label = "other"
-			}
-			existing = append(existing, value)
-		}
+		existing = append(existing, value)
+		seen[key] = true
 	}
 	return existing
 }
@@ -451,9 +412,4 @@ func setExternal(p *model.Person, source string, contact model.SourceContact, no
 		p.Google.ETag = contact.ETag
 		p.Google.LastSeenAt = now.UTC()
 	}
-}
-
-func (s Store) createImportedPerson(p model.Person) (model.Person, error) {
-	p.Body = "# " + p.Name + "\n"
-	return s.createPerson(p)
 }

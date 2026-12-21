@@ -83,7 +83,7 @@ func TestPrintHelpersCoverPlainJSONAndWriteErrors(t *testing.T) {
 		t.Fatalf("people out = %s", out.String())
 	}
 	out.Reset()
-	if err := r.printTimeline([]model.Note{note}); err != nil {
+	if err := r.print([]model.Note{note}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "\nline two") {
@@ -105,7 +105,7 @@ func TestPrintHelpersCoverPlainJSONAndWriteErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.root.JSON = true
-	if err := r.printTimeline([]model.Note{note}); err != nil {
+	if err := r.print([]model.Note{note}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func TestPrintHelpersCoverPlainJSONAndWriteErrors(t *testing.T) {
 	if err := r.printPeople([]model.Person{person}); err == nil {
 		t.Fatal("expected printPeople write error")
 	}
-	if err := r.printTimeline([]model.Note{note}); err == nil {
+	if err := r.print([]model.Note{note}); err == nil {
 		t.Fatal("expected printTimeline write error")
 	}
 	if err := r.printHits([]model.SearchHit{hit}); err == nil {
