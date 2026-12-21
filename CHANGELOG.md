@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Wait seven days before Dependabot proposes routine GitHub Actions updates.
+
 ## 0.5.0 - 2026-12-21
 
 **Highlights:** Clawdex stops pushes to conflicting backup destinations, preserves local commits after a rejected push, and includes Go 1.27.5 security fixes.
