@@ -1,0 +1,20 @@
+profile: clawdex-check
+
+jobs:
+  check-linux:
+    provider: aws
+    target: linux
+    type: c7a.2xlarge
+    market: on-demand
+    ttl: 15m
+    idleTimeout: 5m
+    label: clawdex/check-linux
+    stop: always
+    shell: true
+    command: |
+      set -eu
+      build_dir=$(mktemp -d)
+      trap 'rm -rf "$build_dir"' EXIT
+      go test -count=1 ./...
+      go build -o "$build_dir/clawdex" ./cmd/clawdex
+      "$build_dir/clawdex" --version

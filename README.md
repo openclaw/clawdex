@@ -137,6 +137,18 @@ index/
 
 The `index/*.json` files are derived and rebuildable. Markdown is canonical.
 
+## Development
+
+With Crabbox configured, run the Go tests and build and smoke-check the CLI on
+one AWS `c7a.2xlarge`:
+
+```bash
+crabbox job run check-linux
+```
+
+Use a runner with Go available. The job releases the lease after the check.
+CI also covers race detection, coverage, Windows, and release snapshots.
+
 ## Releases
 
 Official releases use the shared OpenClaw Go CLI workflow. It freezes a green
