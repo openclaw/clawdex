@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject invalid archive markers before initialization and check older relative archive paths against their saved backups before syncing.
+- Use the configured backup when pushing an initialized archive for the first time. Remove a newly added origin if the push fails.
+- Stop before pushing if an explicit Git push URL could send contacts to a different backup destination than the one configured in Clawdex.
 - Honor `--repo` and `CLAWDEX_REPO` in `init` and its preview when no directory is supplied.
 - Clear the saved Git remote when switching archives with `init DIR` or `config set repo_path`. Keep the selected archive’s existing backup metadata.
 - Preserve spaces in archive names and save absolute paths so changing the working directory cannot redirect an archive.

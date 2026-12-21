@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/openclaw/clawdex/internal/repo"
@@ -14,15 +15,29 @@ type InitCmd struct {
 
 func (c *InitCmd) Run(r *Runtime) error {
 	cfg := r.repo.Config
-	if c.Remote != "" {
+	unconfirmed := c.Dir == "" && r.cfg.Git.Remote != "" && !stableArchivePath(r.cfg.RepoPath)
+	switch {
+	case c.Remote != "":
+		if unconfirmed && (r.root.Repo == "" || sameArchive(cfg.RepoPath, r.cfg.RepoPath)) {
+			return errors.New("confirm the archive with clawdex init DIR --remote URL")
+		}
 		cfg.Git.Remote = c.Remote
+	case unconfirmed:
+		cfg.Git.Remote = ""
+	case r.repo.RequireMatchingOrigin:
+		if err := r.repo.ValidateRemote(r.ctx); err != nil && !errors.Is(err, repo.ErrRemoteNotConfigured) {
+			return err
+		}
 	}
 	cfg.Normalize()
 	dataRepo := repo.Open(cfg.RepoPath, cfg)
 	if r.root.DryRun {
-		return r.print(map[string]any{"config_path": r.configPath, "dry_run": true, "remote": cfg.Git.Remote, "would_initialize": cfg.RepoPath})
+		if err := dataRepo.ValidateInit(r.ctx); err != nil {
+			return err
+		}
+		return r.print(map[string]any{"config_path": r.configPath, "dry_run": true, "remote": dataRepo.Config.Git.Remote, "would_initialize": cfg.RepoPath})
 	}
-	save := !c.NoConfig && (c.Dir != "" || sameArchive(cfg.RepoPath, r.cfg.RepoPath))
+	save := !c.NoConfig && !unconfirmed && (c.Dir != "" || sameArchive(cfg.RepoPath, r.cfg.RepoPath))
 	if err := dataRepo.Init(r.ctx); err != nil {
 		return err
 	}
@@ -76,6 +91,13 @@ func (c *ConfigSetCmd) Run(r *Runtime) error {
 		if err != nil {
 			return err
 		}
+		if cfg.Git.Remote != "" && !stableArchivePath(r.cfg.RepoPath) {
+			archive := repo.Open(cfg.RepoPath, cfg)
+			archive.RequireMatchingOrigin = true
+			if err := archive.ValidateRemote(r.ctx); err != nil && !errors.Is(err, repo.ErrRemoteNotConfigured) {
+				return err
+			}
+		}
 	case "git.remote":
 		cfg.Git.Remote = c.Value
 	case "git.branch":
@@ -86,6 +108,9 @@ func (c *ConfigSetCmd) Run(r *Runtime) error {
 		return usageErr{fmt.Errorf("unsupported config key %q", c.Key)}
 	}
 	cfg.Normalize()
+	if c.Key == "git.remote" && cfg.Git.Remote != "" && !stableArchivePath(cfg.RepoPath) {
+		return errors.New("confirm the archive first with clawdex config set repo_path /absolute/path")
+	}
 	if r.root.DryRun {
 		return r.print(cfg)
 	}

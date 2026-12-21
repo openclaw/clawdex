@@ -106,7 +106,7 @@ type GitPullCmd struct{}
 
 func (c *GitPullCmd) Run(r *Runtime) error {
 	if r.root.DryRun {
-		if err := r.repo.ValidateRemote(r.ctx); err != nil {
+		if err := r.repo.ValidatePull(r.ctx); err != nil {
 			return err
 		}
 		return r.print(map[string]any{"branch": r.repo.Config.Git.Branch, "dry_run": true, "would_pull": true})
