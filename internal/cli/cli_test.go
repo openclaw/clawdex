@@ -365,9 +365,13 @@ func TestWindowsRootRelativeArchive(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows volume semantics")
 	}
-	dir := t.TempDir()
+	// TEMP may contain an 8.3 alias or junction. Vary only the casing here.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !stableArchivePath(strings.ToLower(dir)) {
-		t.Fatal("drive or component casing made a stable archive appear movable")
+		t.Fatalf("drive or component casing made %q appear movable", dir)
 	}
 	if sameArchive(filepath.Join(dir, "Contacts"), filepath.Join(dir, "contacts")) {
 		t.Fatal("assumed a missing directory is case insensitive")
@@ -381,7 +385,10 @@ func TestWindowsRootRelativeArchive(t *testing.T) {
 	if got := repo.LocalBackupPath(dir, target); !sameArchive(got, dir) {
 		t.Fatalf("root-relative backup changed directory: %q", got)
 	}
-	backup := t.TempDir()
+	backup := filepath.Join(dir, "backup.git")
+	if err := os.Mkdir(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	runShell(t, backup, "git", "init", "--bare")
 	runShell(t, dir, "git", "init")
 	runShell(t, dir, "git", "remote", "add", "origin", backup)
