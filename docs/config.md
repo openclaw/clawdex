@@ -53,6 +53,15 @@ Clawdex resolves symlinks and saves an absolute path when you initialize
 an archive or set its path. Changing or clearing a remote leaves the saved
 path alone. Settings are replaced atomically.
 
+Older relative paths and symlinks can point to different
+archives over time. Pull and push check the legacy archive’s origin
+against its saved backup URL. Confirm the intended directory with
+`config set repo_path /absolute/path` before setting a replacement URL,
+or use `init DIR --remote URL` to select both explicitly.
+Use an absolute path for a local backup when working from different
+directories. When `git.remote` is empty, pull and push can still use the
+archive’s existing Git origin. See [Git Sync](git-sync.md).
+
 The serialized `git.auto_pull`, `git.auto_push`, `google.adapter`, and
 `apple.enabled` settings are reserved. Commands do not use them to enable,
 disable, or schedule operations; Google imports use `gog`.

@@ -195,3 +195,16 @@ func AbsoluteArchivePath(path string) (string, error) {
 	}
 	return filepath.Join(resolved, name), nil
 }
+
+func LocalBackupPath(base, path string) string {
+	if runtime.GOOS == "windows" && len(path) != 0 && os.IsPathSeparator(path[0]) && filepath.VolumeName(path) == "" {
+		return filepath.VolumeName(base) + path
+	}
+	return base + string(filepath.Separator) + path
+}
+
+func localURL(remote string) bool {
+	// A colon only introduces an SSH destination before the first slash.
+	first, _, _ := strings.Cut(filepath.ToSlash(strings.TrimPrefix(remote, filepath.VolumeName(remote))), "/")
+	return !strings.Contains(first, ":") && !strings.HasPrefix(remote, "~")
+}

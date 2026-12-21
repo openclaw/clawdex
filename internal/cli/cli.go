@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 
@@ -95,6 +97,7 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 		cfg:        cfg,
 		repo:       repo.Open(dataCfg.RepoPath, dataCfg),
 	}
+	r.repo.RequireMatchingOrigin = dataCfg.Git.Remote != "" && !stableArchivePath(cfg.RepoPath)
 	r.store = index.New(r.repo)
 	kctx.Bind(r)
 	return kctx.Run(r)
@@ -116,6 +119,31 @@ func configForArchive(cfg repo.Config, path string) (repo.Config, error) {
 		cfg.Git.Remote = ""
 	}
 	return cfg, nil
+}
+
+func stableArchivePath(path string) bool {
+	if !filepath.IsAbs(path) || strings.Contains("/"+filepath.ToSlash(path)+"/", "/../") {
+		return false
+	}
+	resolved, err := repo.AbsoluteArchivePath(path)
+	clean := filepath.Clean(path)
+	if err != nil || resolved == clean {
+		return err == nil
+	}
+	if runtime.GOOS != "windows" || !strings.EqualFold(resolved, clean) {
+		return false
+	}
+	// Case normalization alone is safe, a case-only junction is not.
+	for dir := clean; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func sameArchive(a, b string) bool {

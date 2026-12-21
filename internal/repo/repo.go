@@ -12,17 +12,38 @@ import (
 )
 
 type Repo struct {
-	Path   string
-	Config Config
+	Path                  string
+	Config                Config
+	RequireMatchingOrigin bool
 }
 
 func Open(path string, cfg Config) Repo {
 	return Repo{Path: path, Config: cfg}
 }
 
+func (r Repo) checkMarker() error {
+	marker, err := os.Lstat(filepath.Join(r.Path, "clawdex.toml"))
+	if err == nil && !marker.Mode().IsRegular() {
+		return errors.New("invalid archive marker clawdex.toml")
+	}
+	return err
+}
+
+func (r Repo) ValidateInit(ctx context.Context) error {
+	if err := r.checkMarker(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return r.validateDestination(ctx)
+}
+
 func (r Repo) Init(ctx context.Context) error {
 	if strings.TrimSpace(r.Path) == "" {
 		return errors.New("repo path is required")
+	}
+	path := filepath.Join(r.Path, "clawdex.toml")
+	err := r.checkMarker()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	for _, dir := range []string{
 		filepath.Join(r.Path, "people"),
@@ -36,21 +57,13 @@ func (r Repo) Init(ctx context.Context) error {
 	if err := mirror.EnsureRepo(ctx, mirror.Options{RepoPath: r.Path, Branch: r.Config.Git.Branch}); err != nil {
 		return err
 	}
-	path := filepath.Join(r.Path, "clawdex.toml")
-	if r.Config.Git.Remote == "" {
-		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	if err := writeDataConfig(path, r.Config); err != nil {
+	if err := r.validateDestination(ctx); err != nil {
 		return err
 	}
-	if strings.TrimSpace(r.Config.Git.Remote) != "" {
-		if err := mirror.EnsureRemote(ctx, mirror.Options{RepoPath: r.Path, Remote: r.Config.Git.Remote, Branch: r.Config.Git.Branch}); err != nil {
-			return err
-		}
+	if r.Config.Git.Remote == "" && err == nil {
+		return nil
 	}
-	return nil
+	return r.configureOrigin(ctx, func() error { return writeDataConfig(path, r.Config) })
 }
 
 func (r Repo) Require() error {

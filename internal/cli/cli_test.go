@@ -365,7 +365,14 @@ func TestWindowsRootRelativeArchive(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows volume semantics")
 	}
-	dir := t.TempDir()
+	// TEMP may contain an 8.3 alias or junction. Vary only the casing here.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stableArchivePath(strings.ToLower(dir)) {
+		t.Fatalf("drive or component casing made %q appear movable", dir)
+	}
 	if sameArchive(filepath.Join(dir, "Contacts"), filepath.Join(dir, "contacts")) {
 		t.Fatal("assumed a missing directory is case insensitive")
 	}
@@ -374,6 +381,29 @@ func TestWindowsRootRelativeArchive(t *testing.T) {
 	got, err := repo.AbsoluteArchivePath(target)
 	if err != nil || !sameArchive(got, dir) {
 		t.Fatalf("resolved %q as %q: %v", target, got, err)
+	}
+	if got := repo.LocalBackupPath(dir, target); !sameArchive(got, dir) {
+		t.Fatalf("root-relative backup changed directory: %q", got)
+	}
+	backup := filepath.Join(dir, "backup.git")
+	if err := os.Mkdir(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runShell(t, backup, "git", "init", "--bare")
+	runShell(t, dir, "git", "init")
+	runShell(t, dir, "git", "remote", "add", "origin", backup)
+	cfg := repo.DefaultConfig()
+	cfg.Git.Remote = backup
+	for _, prefix := range []string{"file://", "file:///"} {
+		runShell(t, dir, "git", "remote", "set-url", "origin", prefix+filepath.ToSlash(backup))
+		if err := repo.Open(dir, cfg).ValidatePush(t.Context()); err != nil {
+			t.Errorf("equivalent Windows file URL %q: %v", prefix, err)
+		}
+	}
+	cfg.Git.Remote = `\\server\share\contacts.git`
+	runShell(t, dir, "git", "remote", "set-url", "origin", "file://server/share/contacts.git")
+	if err := repo.Open(dir, cfg).ValidatePush(t.Context()); err != nil {
+		t.Errorf("equivalent share URL: %v", err)
 	}
 }
 
@@ -394,6 +424,16 @@ func TestArchiveSelectorPreservesSpaces(t *testing.T) {
 }
 
 func TestExplicitArchiveSelectionBypassesBrokenDefaults(t *testing.T) {
+	abs, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil || !stableArchivePath(abs+string(os.PathSeparator)) {
+		t.Fatalf("trailing separator changed archive identity: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(abs, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if stableArchivePath(abs + "/child/../contacts") {
+		t.Error("parent traversal accepted as a stable archive path")
+	}
 	cfg, data := testPaths(t)
 	t.Setenv("CLAWDEX_REPO", t.TempDir()+"/missing/../data")
 	var out bytes.Buffer
@@ -438,6 +478,72 @@ func TestInitThroughSymlinkedHome(t *testing.T) {
 	mustRunArchive(t, cfg, "config", "set", "git.remote", t.TempDir())
 }
 
+func TestInitPreservesLegacyRelativeConfig(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Chdir(filepath.Dir(data))
+	const original = "repo_path = \"contacts\"\n[git]\nremote = \"backup.git\"\n"
+	if err := os.WriteFile(cfg, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	mustRunArchive(t, cfg, "init")
+	if got, err := os.ReadFile(cfg); err != nil || string(got) != original {
+		t.Fatalf("legacy configuration changed: %s, %v", got, err)
+	}
+	if err := Execute([]string{"--config", cfg, "init", "--remote", "new.git", "--dry-run"}, &out, &out); err == nil {
+		t.Error("replaced a legacy backup without selecting the archive")
+	}
+	t.Run("environment override", func(t *testing.T) {
+		t.Setenv("CLAWDEX_REPO", t.TempDir())
+		mustRunArchive(t, cfg, "init", "--remote", "new.git")
+	})
+	if err := Execute([]string{"--config", cfg, "--repo", "./contacts", "init", "--remote", "new.git", "--dry-run"}, &out, &out); err == nil {
+		t.Error("override can desynchronize the legacy archive and its backup")
+	}
+	if err := Execute([]string{"--config", cfg, "config", "set", "repo_path", data}, &out, &out); err != nil {
+		t.Errorf("could not confirm an archive without origin: %v", err)
+	}
+	if err := os.WriteFile(cfg, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRunArchive(t, cfg, "init", data)
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "backup.git")
+	runShell(t, data, "git", "remote", "remove", "origin")
+	if err := os.WriteFile(cfg, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runShell(t, data, "git", "remote", "add", "origin", "different.git")
+	runShell(t, data, "git", "remote", "set-url", "--push", "origin", "backup.git")
+	for _, args := range [][]string{{"git", "pull", "--dry-run"}, {"git", "push", "--dry-run"}, {"config", "set", "git.remote", "new.git"}} {
+		if err := Execute(append([]string{"--config", cfg}, args...), &out, &out); err == nil {
+			t.Errorf("did not check the legacy destination for %v", args)
+		}
+	}
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "different.git")
+	mustRunArchive(t, cfg, "config", "set", "git.remote", "")
+	if saved, err := repo.LoadConfig(cfg); err != nil || saved.RepoPath != "contacts" || saved.Git.Remote != "" {
+		t.Fatalf("clearing the backup changed the archive path: %q, %v", saved.RepoPath, err)
+	}
+	mustRunArchive(t, cfg, "init")
+	if saved, err := repo.LoadConfig(cfg); err != nil || !filepath.IsAbs(saved.RepoPath) {
+		t.Errorf("unconfirmed local archive did not acquire a stable path: %v", err)
+	}
+	for _, args := range [][]string{{"config", "set", "repo_path", data}, {"init", data}} {
+		if err := os.WriteFile(cfg, []byte(original), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runShell(t, data, "git", "remote", "set-url", "origin", "different.git")
+		if err := Execute(append([]string{"--config", cfg}, args...), &out, &out); err == nil {
+			t.Errorf("%v confirmed a different origin", args)
+		}
+		runShell(t, data, "git", "remote", "set-url", "origin", "backup.git")
+		mustRunArchive(t, cfg, args...)
+		if saved, err := repo.LoadConfig(cfg); err != nil || saved.Git.Remote != "backup.git" || !filepath.IsAbs(saved.RepoPath) {
+			t.Errorf("%v lost the backup URL: %v", args, err)
+		}
+	}
+}
+
 func TestArchiveResolvesSymlinksBeforeSelectingBackup(t *testing.T) {
 	cfg, data := testPaths(t)
 	t.Chdir(t.TempDir())
@@ -463,6 +569,21 @@ func TestArchiveResolvesSymlinksBeforeSelectingBackup(t *testing.T) {
 	if err != nil || bytes.Contains(saved, []byte("current")) {
 		t.Errorf("saved a movable symlink: %s, %v", saved, err)
 	}
+	var out bytes.Buffer
+	alias, err := filepath.Abs("current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := repo.DefaultConfig()
+	legacy.RepoPath = alias
+	legacy.Git.Remote = "stale.git"
+	if err := repo.WriteConfig(cfg, legacy); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := Execute([]string{"--config", cfg, "init", "--dry-run"}, &out, &out); err != nil || strings.Contains(out.String(), "stale.git") {
+		t.Errorf("legacy symlink reused its stale remote: %s, %v", &out, err)
+	}
 }
 
 func TestChangingArchiveClearsSavedBackup(t *testing.T) {
@@ -479,14 +600,259 @@ func TestChangingArchiveClearsSavedBackup(t *testing.T) {
 	}
 }
 
+func TestPushChecksInheritedDestinationsAfterSettingOrigin(t *testing.T) {
+	cfg, data := testPaths(t)
+	target, other := t.TempDir(), t.TempDir()
+	for _, path := range []string{target, other} {
+		runShell(t, path, "git", "init", "--bare")
+	}
+	var out bytes.Buffer
+	for _, args := range [][]string{{"init", data}, {"git", "commit"}, {"config", "set", "git.remote", target}} {
+		mustRunArchive(t, cfg, args...)
+	}
+	include := filepath.Join(t.TempDir(), "remotes")
+	runShell(t, data, "git", "config", "--file", include, "remote.origin.url", other)
+	runShell(t, data, "git", "config", "include.path", include)
+	if err := Execute([]string{"--config", filepath.Join(t.TempDir(), "alt.toml"), "--repo", data, "init", "--remote", target}, &out, &out); err == nil {
+		t.Error("init accepted an inherited origin that conflicts with the selected remote")
+	}
+	if err := Execute([]string{"--config", cfg, "git", "push"}, &out, &out); err == nil {
+		t.Fatal("unexpected push to an inherited origin")
+	}
+	for _, path := range []string{target, other} {
+		refs, err := os.ReadDir(filepath.Join(path, "refs", "heads"))
+		if err != nil || len(refs) != 0 {
+			t.Errorf("push transferred a branch: %v, %v", refs, err)
+		}
+	}
+}
+
+func TestConfigChangeDoesNotRetargetGit(t *testing.T) {
+	cfg, data := testPaths(t)
+	var out bytes.Buffer
+	mustRunArchive(t, cfg, "init", data, "--remote", "old")
+	mustRunArchive(t, cfg, "config", "set", "git.remote", "backup")
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "old")
+	if err := Execute([]string{"--config", cfg, "git", "push", "--dry-run"}, &out, &out); err == nil {
+		t.Fatal("accepted stale destination after settings changed")
+	}
+	include := filepath.Join(t.TempDir(), "extra")
+	runShell(t, data, "git", "config", "--file", include, "url.other.pushInsteadOf", "backup")
+	runShell(t, data, "git", "config", "includeIf.hasconfig:remote.*.url:old.path", include)
+	mustRunArchive(t, cfg, "init", data, "--remote", "backup")
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "backup")
+}
+
+func TestIncompleteArchiveNeverUsesParentOrigin(t *testing.T) {
+	cfg, data := testPaths(t)
+	parent := filepath.Dir(data)
+	runShell(t, parent, "git", "init")
+	runShell(t, parent, "git", "remote", "add", "origin", "parent")
+	if err := os.MkdirAll(filepath.Join(data, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "clawdex.toml"), []byte("version = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	mustRunArchive(t, cfg, "config", "set", "repo_path", data)
+	for _, args := range [][]string{{"git", "pull", "--dry-run"}, {"git", "push", "--dry-run"}, {"init", data, "--remote", "backup"}} {
+		if err := Execute(append([]string{"--config", cfg}, args...), &out, &out); err == nil {
+			t.Errorf("%v accepted a parent checkout", args)
+		}
+	}
+	runShell(t, parent, "git", "config", "--fixed-value", "--get", "remote.origin.url", "parent")
+}
+
+func TestBackupAliasWinsOverLocalDirectory(t *testing.T) {
+	cfg, data := testPaths(t)
+	var out bytes.Buffer
+	mustRunArchive(t, cfg, "init", data)
+	target := t.TempDir()
+	runShell(t, data, "git", "init", "--bare", "backup")
+	rules := filepath.Join(t.TempDir(), "rules")
+	runShell(t, data, "git", "config", "--file", rules, "url."+target+".insteadOf", "backup")
+	runShell(t, data, "git", "config", "includeIf.hasconfig:remote.*.url:backup.path", rules)
+	if err := Execute([]string{"--config", cfg, "init", data, "--remote", "backup"}, &out, &out); err == nil {
+		t.Fatal("silently bypassed a conditional URL rewrite")
+	}
+	runShell(t, data, "git", "config", "--unset", "includeIf.hasconfig:remote.*.url:backup.path")
+	runShell(t, data, "git", "config", "url."+target+".insteadOf", "backup")
+	for _, args := range [][]string{{"init", data, "--remote", "backup"}, {"config", "set", "git.remote", "backup"}} {
+		mustRunArchive(t, cfg, args...)
+		if saved, err := repo.LoadConfig(cfg); err != nil || saved.Git.Remote != "backup" {
+			t.Fatalf("replaced the Git alias: %s, %v", saved.Git.Remote, err)
+		}
+		runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "backup")
+	}
+}
+
+func TestLocalBackupIsBoundToArchiveDirectory(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Chdir(filepath.Dir(data))
+	for _, base := range []string{".", data} {
+		runShell(t, filepath.Dir(data), "git", "init", "--bare", filepath.Join(base, "backups", "contacts.git"))
+	}
+	var out bytes.Buffer
+	mustRunArchive(t, cfg, "config", "set", "repo_path", data)
+	mustRunArchive(t, cfg, "config", "set", "git.remote", "backups/contacts.git")
+	mustRunArchive(t, cfg, "init")
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "backups/contacts.git")
+	runShell(t, data, "git", "remote", "set-url", "origin", filepath.Join(filepath.Dir(data), "backups", "contacts.git"))
+	if err := Execute([]string{"--config", cfg, "git", "push", "--dry-run"}, &out, &out); err == nil {
+		t.Fatal("accepted the caller's backup in place of the configured archive backup")
+	}
+}
+
+func TestBackupSettingDoesNotRetargetAnUninitializedCheckout(t *testing.T) {
+	cfg, data := testPaths(t)
+	runShell(t, filepath.Dir(data), "git", "init", data)
+	runShell(t, data, "git", "remote", "add", "origin", "unrelated")
+	for _, args := range [][]string{{"config", "set", "repo_path", data}, {"config", "set", "git.remote", "backup"}} {
+		mustRunArchive(t, cfg, args...)
+	}
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "unrelated")
+	mustRunArchive(t, cfg, "init")
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", "backup")
+}
+
+func TestClearingUnusedBackupKeepsArchiveLocal(t *testing.T) {
+	cfg, data := testPaths(t)
+	mustRunArchive(t, cfg, "init", data)
+	for _, remote := range []string{t.TempDir(), ""} {
+		mustRunArchive(t, cfg, "config", "set", "git.remote", remote)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"--config", cfg, "git", "push", "--dry-run"}, &out, &out); !errors.Is(err, repo.ErrRemoteNotConfigured) {
+		t.Fatalf("cleared backup still active: %v", err)
+	}
+}
+
+func TestInitLeavesOriginAloneOnConflictingDestinations(t *testing.T) {
+	cfg, data := testPaths(t)
+	var out bytes.Buffer
+	for _, args := range [][]string{{"init", data}, {"git", "commit"}} {
+		mustRunArchive(t, cfg, args...)
+	}
+	original, alternate := t.TempDir(), t.TempDir()
+	runShell(t, data, "git", "remote", "add", "origin", original)
+	linked := filepath.Join(t.TempDir(), "linked")
+	runShell(t, data, "git", "worktree", "add", "--detach", linked)
+	runShell(t, data, "git", "config", "url."+original+".insteadOf", "backup-alias")
+	shared := repo.DefaultConfig()
+	shared.Git.Remote = "backup-alias"
+	if err := repo.Open(linked, shared).ValidatePush(t.Context()); err != nil {
+		t.Errorf("shared origin matches the alias: %v", err)
+	}
+	mustRunArchive(t, cfg, "--repo", linked, "init", "--remote", "backup-alias")
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", original)
+	if err := Execute([]string{"--config", cfg, "--repo", linked, "init", "--remote", alternate}, &out, &out); err == nil {
+		t.Error("linked archive changed the shared origin")
+	}
+	runShell(t, data, "git", "config", "url."+original+".pushInsteadOf", alternate)
+	if err := Execute([]string{"--config", cfg, "init", "--remote", alternate}, &out, &out); err == nil {
+		t.Error("accepted push-only rewrite")
+	}
+	runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", original)
+	runShell(t, data, "git", "config", "url."+alternate+".pushInsteadOf", original)
+	runShell(t, data, "git", "remote", "set-url", "--push", "origin", original)
+	if err := Execute([]string{"--config", cfg, "init", "--remote", original}, &out, &out); err != nil {
+		t.Fatalf("matching explicit pushurl takes precedence over pushInsteadOf: %v", err)
+	}
+}
+
+func TestPushRejectsConflictingPushURL(t *testing.T) {
+	cfg, data := testPaths(t)
+	target, other := t.TempDir(), t.TempDir()
+	for _, path := range []string{target, other} {
+		runShell(t, path, "git", "init", "--bare")
+	}
+	var out bytes.Buffer
+	for _, args := range [][]string{{"init", data, "--remote", target}, {"git", "commit"}} {
+		mustRunArchive(t, cfg, args...)
+	}
+	runShell(t, data, "git", "remote", "set-url", "--push", "origin", other)
+	for _, key := range []string{"pushurl", "url"} {
+		if key == "url" {
+			runShell(t, data, "git", "config", "--unset-all", "remote.origin.pushurl")
+			runShell(t, data, "git", "remote", "set-url", "--add", "origin", other)
+		}
+		for _, args := range [][]string{{"git", "push", "--dry-run"}, {"git", "push"}, {"--config", filepath.Join(t.TempDir(), "alt.toml"), "--repo", data, "init", "--remote", target}} {
+			if args[0] == "git" {
+				args = append([]string{"--config", cfg}, args...)
+			}
+			if err := Execute(args, &out, &out); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%v: %v", args, err)
+			}
+		}
+	}
+}
+
 func TestExecuteGitPushPull(t *testing.T) {
-	for _, source := range []string{"config", "origin"} {
+	for _, source := range []string{"config", "origin", "override", "alias", "switch", "reinit", "relative", "rewrite", "symlink-parent"} {
 		t.Run(source, func(t *testing.T) {
 			cfg, data := testPaths(t)
 			remote := t.TempDir()
 			runShell(t, remote, "git", "init", "--bare")
 			run := func(args ...string) { t.Helper(); mustRunArchive(t, cfg, args...) }
 			switch source {
+			case "symlink-parent":
+				run("init", data, "--remote", remote)
+				sub := filepath.Join(filepath.Dir(data), "nested")
+				if err := os.Mkdir(sub, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				t.Chdir(t.TempDir())
+				if err := os.Symlink(sub, "link"); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+				run("config", "set", "repo_path", "link/../contacts")
+			case "rewrite":
+				run("init", data, "--remote", "https://example.invalid/backup")
+				runShell(t, data, "git", "config", "url."+remote+".insteadOf", "https://example.invalid/backup")
+			case "relative":
+				original := t.TempDir()
+				runShell(t, original, "git", "init", "--bare")
+				run("init", data, "--remote", original)
+				t.Chdir(filepath.Dir(data))
+				run("--repo", "./contacts", "init", "--remote", remote)
+				saved, err := repo.LoadConfig(cfg)
+				if err != nil || !sameArchive(saved.RepoPath, data) || saved.Git.Remote != remote {
+					t.Errorf("alias must preserve the path and update the remote: %+v, %v", saved, err)
+				}
+			case "switch", "reinit":
+				run("init", data, "--remote", remote)
+				original := t.TempDir()
+				runShell(t, original, "git", "init", "--bare")
+				run("init", t.TempDir(), "--remote", original)
+				if source == "switch" {
+					run("config", "set", "repo_path", data)
+				} else {
+					run("init", data)
+					metadata, err := repo.LoadConfig(filepath.Join(data, "clawdex.toml"))
+					if err != nil || metadata.Git.Remote != remote {
+						t.Errorf("lost existing backup metadata: %+v, %v", metadata, err)
+					}
+				}
+			case "alias":
+				run("init", data)
+				run("config", "set", "git.remote", remote+" ")
+				alias := filepath.Join(t.TempDir(), "contacts")
+				if err := os.Symlink(data, alias); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+				t.Setenv("CLAWDEX_REPO", alias)
+				run("git", "push", "--dry-run")
+			case "override":
+				original := t.TempDir()
+				runShell(t, original, "git", "init", "--bare")
+				run("init", t.TempDir(), "--remote", original)
+				t.Setenv("CLAWDEX_REPO", data)
+				run("init", "--remote", remote)
+				saved, err := repo.LoadConfig(cfg)
+				if err != nil || saved.Git.Remote != original {
+					t.Errorf("override changed saved remote: %+v, %v", saved, err)
+				}
 			case "config":
 				run("init", data, "--remote", remote)
 			case "origin":
@@ -505,6 +871,9 @@ func TestExecuteGitPushPull(t *testing.T) {
 			run("git", "commit", "-m", "test: remote")
 			run("git", "push")
 			run("git", "pull")
+			if source == "rewrite" {
+				remote = "https://example.invalid/backup"
+			}
 			runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", remote)
 		})
 	}
