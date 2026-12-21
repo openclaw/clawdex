@@ -1,11 +1,14 @@
 profile: clawdex-check
 
+asciiBox:
+  noEnv: true
+  noSnapshots: true
+
 jobs:
   check-linux:
-    provider: aws
+    provider: boat
     target: linux
-    type: c7a.2xlarge
-    market: on-demand
+    type: small
     ttl: 15m
     idleTimeout: 5m
     label: clawdex/check-linux
