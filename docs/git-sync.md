@@ -20,7 +20,10 @@ clawdex config set git.remote https://github.com/<you>/backup-clawdex.git
 ## `clawdex git` commands
 
 All four commands run *inside the data repo*, not the clawdex source repo.
-They're thin wrappers around `git` so you don't have to `cd` constantly.
+Clawdex clears repository-local Git variables inherited from hooks,
+including `GIT_DIR`, `GIT_WORK_TREE` and command-line Git configuration.
+
+Status, commit and its preview require the archive’s own Git checkout.
 
 ### Status
 
@@ -62,7 +65,8 @@ clawdex git push
 ```
 
 Pushes to the configured remote on the configured branch. The first push
-on a fresh repo also sets the upstream.
+on a fresh repo also sets the upstream. A rejected push leaves your local
+commits intact. Inspect both branches and reconcile them before retrying.
 
 ## Choosing a remote
 

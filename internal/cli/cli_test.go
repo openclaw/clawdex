@@ -352,62 +352,42 @@ func TestImportDMErrors(t *testing.T) {
 	}
 }
 
-func TestExecuteGitPushPullWithLocalRemote(t *testing.T) {
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "config.toml")
-	data := filepath.Join(dir, "contacts")
-	remote := filepath.Join(dir, "remote.git")
-	if err := os.Mkdir(remote, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	runShell(t, remote, "git", "init", "--bare")
-	var out, errOut bytes.Buffer
-	for _, args := range [][]string{
-		{"--config", cfg, "init", data, "--remote", remote},
-		{"--config", cfg, "person", "add", "Ada Remote"},
-		{"--config", cfg, "git", "commit", "-m", "test: remote"},
-		{"--config", cfg, "git", "push"},
-		{"--config", cfg, "git", "pull"},
-	} {
-		out.Reset()
-		errOut.Reset()
-		if err := Execute(args, &out, &errOut); err != nil {
-			t.Fatalf("%v: %v stderr=%s stdout=%s", args, err, errOut.String(), out.String())
-		}
+func mustRunArchive(t *testing.T, config string, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	if err := Execute(append([]string{"--config", config}, args...), &out, &out); err != nil {
+		t.Fatalf("%v: %v: %s", args, err, &out)
 	}
 }
 
-func TestExecuteGitPushPullWithExistingOrigin(t *testing.T) {
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "config.toml")
-	data := filepath.Join(dir, "contacts")
-	remote := filepath.Join(dir, "remote.git")
-	if err := os.Mkdir(remote, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	runShell(t, remote, "git", "init", "--bare")
-	var out, errOut bytes.Buffer
-	for _, args := range [][]string{
-		{"--config", cfg, "init", data, "--remote", ""},
-		{"--config", cfg, "person", "add", "Ada Origin"},
-		{"--config", cfg, "git", "commit", "-m", "test: origin"},
-	} {
-		out.Reset()
-		errOut.Reset()
-		if err := Execute(args, &out, &errOut); err != nil {
-			t.Fatalf("%v: %v stderr=%s stdout=%s", args, err, errOut.String(), out.String())
-		}
-	}
-	runShell(t, data, "git", "remote", "add", "origin", remote)
-	for _, args := range [][]string{
-		{"--config", cfg, "git", "push"},
-		{"--config", cfg, "git", "pull"},
-	} {
-		out.Reset()
-		errOut.Reset()
-		if err := Execute(args, &out, &errOut); err != nil {
-			t.Fatalf("%v: %v stderr=%s stdout=%s", args, err, errOut.String(), out.String())
-		}
+func TestExecuteGitPushPull(t *testing.T) {
+	for _, source := range []string{"config", "origin"} {
+		t.Run(source, func(t *testing.T) {
+			cfg, data := testPaths(t)
+			remote := t.TempDir()
+			runShell(t, remote, "git", "init", "--bare")
+			run := func(args ...string) { t.Helper(); mustRunArchive(t, cfg, args...) }
+			switch source {
+			case "config":
+				run("init", data, "--remote", remote)
+			case "origin":
+				run("init", data)
+				runShell(t, data, "git", "remote", "add", "origin", remote)
+			}
+			if source == "config" {
+				// A fresh clone omits empty directories.
+				if err := os.Remove(filepath.Join(data, "people")); err != nil {
+					t.Fatal(err)
+				}
+				run("git", "push", "--dry-run")
+			} else {
+				run("person", "add", "Ada")
+			}
+			run("git", "commit", "-m", "test: remote")
+			run("git", "push")
+			run("git", "pull")
+			runShell(t, data, "git", "config", "--fixed-value", "--get", "remote.origin.url", remote)
+		})
 	}
 }
 

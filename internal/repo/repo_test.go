@@ -92,13 +92,6 @@ func TestRepoInitRequireAndGit(t *testing.T) {
 	if opts := r.MirrorOptions(); opts.RepoPath != dir || opts.Branch != "main" {
 		t.Fatalf("opts = %#v", opts)
 	}
-	dirty, err := r.Dirty(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !dirty {
-		t.Fatal("expected dirty repo after init")
-	}
 	readOnlyDirty, err := r.DirtyReadOnly(t.Context())
 	if err != nil || !readOnlyDirty {
 		t.Fatalf("read-only dirty=%v err=%v", readOnlyDirty, err)
@@ -116,6 +109,27 @@ func TestRepoInitRequireAndGit(t *testing.T) {
 	readOnlyDirty, err = r.DirtyReadOnly(t.Context())
 	if err != nil || readOnlyDirty {
 		t.Fatalf("clean read-only dirty=%v err=%v", readOnlyDirty, err)
+	}
+}
+
+func TestArchiveDoesNotCommitParentCheckout(t *testing.T) {
+	parent := t.TempDir()
+	runGit(t, parent, "init", "-b", "main")
+	archive := Open(filepath.Join(parent, "contacts"), DefaultConfig())
+	if err := os.MkdirAll(filepath.Join(archive.Path, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archive.Path, "contact.md"), []byte("Ada"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.DirtyReadOnly(t.Context()); err == nil {
+		t.Error("preview accepted the parent checkout")
+	}
+	if _, err := archive.Commit(t.Context(), "test: wrong checkout"); err == nil {
+		t.Error("commit accepted the parent checkout")
+	}
+	if runGit(t, parent, "ls-files") != "" {
+		t.Fatal("modified the parent index")
 	}
 }
 
@@ -177,6 +191,49 @@ func TestRepoInitGuardsAndRemoteLocal(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(dir, "missing"), cfg).DirtyReadOnly(t.Context()); err == nil {
 		t.Fatal("expected missing repo status error")
+	}
+}
+
+func TestPushFailureDoesNotEchoGitOutput(t *testing.T) {
+	for message, want := range map[string]string{
+		"Authentication failed": "credentials",
+		"remote rejected":       "branch protection",
+		"does not match any":    "local branch",
+		"unable to access":      "connectivity",
+		"unexpected":            "git status",
+	} {
+		if got := pushFailure("private trace\n" + message); strings.Contains(got, "private") || !strings.Contains(got, want) {
+			t.Errorf("%q: %s", message, got)
+		}
+	}
+}
+
+func TestRejectedPushLeavesContactsUntouched(t *testing.T) {
+	dir := t.TempDir()
+	cfg := DefaultConfig()
+	cfg.RepoPath = filepath.Join(dir, "local")
+	cfg.Git.Remote = filepath.Join(dir, "old.git")
+	runGit(t, dir, "init", "--bare", cfg.Git.Remote)
+	r := Open(cfg.RepoPath, cfg)
+	if err := r.Init(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Commit(t.Context(), "test: contact archive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Push(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	head := runGit(t, r.Path, "rev-parse", "HEAD")
+	replacement := filepath.Join(dir, "replacement")
+	runGit(t, dir, "init", "-b", "main", replacement)
+	commitFixture(t, replacement, "test: unrelated history")
+	r.Config.Git.Remote = replacement
+	runGit(t, r.Path, "remote", "set-url", "origin", replacement)
+	if err := r.Push(t.Context()); err == nil || runGit(t, r.Path, "rev-parse", "HEAD") != head {
+		t.Fatal("rejected push rewrote local history")
+	} else if !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("missing rejection reason: %v", err)
 	}
 }
 
@@ -251,6 +308,12 @@ func TestPullPreservesLocalHistory(t *testing.T) {
 			})
 		}
 	}
+}
+
+func commitFixture(t *testing.T, dir, message string) {
+	t.Helper()
+	runGit(t, dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+		"commit", "--no-gpg-sign", "--allow-empty", "-m", message)
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {

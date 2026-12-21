@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep local history intact when a push is rejected. Push no longer retries through an automatic rebase.
+- Ignore Git paths inherited from hooks and refuse to use a parent checkout for an incomplete archive.
 - Keep a contact’s original ID and recovered metadata when an import repairs damaged Markdown and updates the same contact. Stop repair if conflicting IDs cannot be distinguished.
 - Prevent text and email queries containing digits from selecting an unrelated contact by phone when adding notes or editing people.
 - Refresh Kong to 1.17.0, YAML to 3.0.6 and x/sys to 0.51.0. Update CI tools.
