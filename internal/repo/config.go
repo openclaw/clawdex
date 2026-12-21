@@ -108,10 +108,9 @@ func (c *Config) Normalize() {
 		c.RepoPath = def.RepoPath
 	}
 	c.RepoPath = crawlconfig.ExpandHome(c.RepoPath)
-	if strings.TrimSpace(c.Git.Remote) == "" {
-		c.Git.Remote = def.Git.Remote
-	}
-	if strings.TrimSpace(c.Git.Branch) == "" {
+	c.Git.Remote = strings.TrimSpace(c.Git.Remote)
+	c.Git.Branch = strings.TrimSpace(c.Git.Branch)
+	if c.Git.Branch == "" {
 		c.Git.Branch = "main"
 	}
 	if strings.TrimSpace(c.Google.Adapter) == "" {

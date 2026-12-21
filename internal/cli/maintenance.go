@@ -89,6 +89,9 @@ type GitCmd struct {
 type GitStatusCmd struct{}
 
 func (c *GitStatusCmd) Run(r *Runtime) error {
+	if err := r.repo.CheckGitRoot(r.ctx); err != nil {
+		return err
+	}
 	args := []string{"-C", r.repo.Path, "status", "--short", "--branch"}
 	if r.root.DryRun {
 		args = append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)
@@ -115,7 +118,7 @@ type GitPushCmd struct{}
 
 func (c *GitPushCmd) Run(r *Runtime) error {
 	if r.root.DryRun {
-		if err := r.repo.ValidateRemote(r.ctx); err != nil {
+		if err := r.repo.ValidatePush(r.ctx); err != nil {
 			return err
 		}
 		return r.print(map[string]any{"branch": r.repo.Config.Git.Branch, "dry_run": true, "would_push": true})
