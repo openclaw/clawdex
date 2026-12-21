@@ -196,3 +196,23 @@ func TestDryRunVCardValidatesDestinationWithoutWriting(t *testing.T) {
 		t.Fatalf("dry-run output exists: %v", err)
 	}
 }
+
+func TestInitRespectsPerRunRepo(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Setenv("HOME", filepath.Dir(cfg))
+	t.Setenv("CLAWDEX_REPO", data)
+	var out bytes.Buffer
+	if err := Execute([]string{"--config", cfg, "init", "--dry-run"}, &out, &out); err != nil || !strings.Contains(out.String(), data) {
+		t.Errorf("init preview = %s, %v", &out, err)
+	}
+	override := filepath.Join(filepath.Dir(cfg), "override")
+	if err := Execute([]string{"--config", cfg, "--repo", override, "init", "--no-config"}, &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(override, "people")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Fatalf("environment path unexpectedly initialized: %v", err)
+	}
+}

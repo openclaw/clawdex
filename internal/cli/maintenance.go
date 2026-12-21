@@ -162,7 +162,7 @@ func (c *DoctorCmd) Run(r *Runtime) error {
 	result := map[string]any{
 		"config_path": r.configPath,
 		"repo_path":   r.repo.Path,
-		"remote":      r.cfg.Git.Remote,
+		"remote":      r.repo.Config.Git.Remote,
 		"people":      len(people),
 		"git_dirty":   dirty,
 	}

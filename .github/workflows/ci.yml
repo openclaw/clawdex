@@ -147,6 +147,9 @@ jobs:
       - name: Test native repair and missing-file paths
         run: go test -count=1 ./internal/markdown ./internal/safefile ./internal/index
 
+      - name: Test root-relative archive paths
+        run: go test -count=1 ./internal/cli -run '^TestWindowsRootRelativeArchive$'
+
       - name: Build
         run: go build -o bin/clawdex.exe ./cmd/clawdex
 

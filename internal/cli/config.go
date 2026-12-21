@@ -13,10 +13,7 @@ type InitCmd struct {
 }
 
 func (c *InitCmd) Run(r *Runtime) error {
-	cfg := r.cfg
-	if c.Dir != "" {
-		cfg.RepoPath = c.Dir
-	}
+	cfg := r.repo.Config
 	if c.Remote != "" {
 		cfg.Git.Remote = c.Remote
 	}
@@ -25,15 +22,29 @@ func (c *InitCmd) Run(r *Runtime) error {
 	if r.root.DryRun {
 		return r.print(map[string]any{"config_path": r.configPath, "dry_run": true, "remote": cfg.Git.Remote, "would_initialize": cfg.RepoPath})
 	}
+	save := !c.NoConfig && (c.Dir != "" || sameArchive(cfg.RepoPath, r.cfg.RepoPath))
 	if err := dataRepo.Init(r.ctx); err != nil {
 		return err
 	}
-	if !c.NoConfig {
-		if err := repo.WriteConfig(r.configPath, cfg); err != nil {
+	if save {
+		saved := cfg
+		if c.Dir == "" {
+			saved.RepoPath = r.cfg.RepoPath
+		}
+		if err := saveArchive(r.configPath, saved); err != nil {
 			return err
 		}
 	}
 	return r.print(map[string]any{"repo_path": cfg.RepoPath, "remote": cfg.Git.Remote, "config_path": r.configPath})
+}
+
+func saveArchive(configPath string, cfg repo.Config) error {
+	absolute, err := repo.AbsoluteArchivePath(cfg.RepoPath)
+	if err != nil {
+		return err
+	}
+	cfg.RepoPath = absolute
+	return repo.WriteConfig(configPath, cfg)
 }
 
 type ConfigCmd struct {
@@ -56,7 +67,15 @@ func (c *ConfigSetCmd) Run(r *Runtime) error {
 	cfg := r.cfg
 	switch c.Key {
 	case "repo_path":
-		cfg.RepoPath = c.Value
+		var err error
+		cfg, err = configForArchive(cfg, c.Value)
+		if err != nil {
+			return err
+		}
+		cfg.RepoPath, err = repo.AbsoluteArchivePath(cfg.RepoPath)
+		if err != nil {
+			return err
+		}
 	case "git.remote":
 		cfg.Git.Remote = c.Value
 	case "git.branch":
