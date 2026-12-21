@@ -139,8 +139,9 @@ The `index/*.json` files are derived and rebuildable. Markdown is canonical.
 
 ## Development
 
-With Crabbox configured, run the Go tests and build and smoke-check the CLI on
-one AWS `c7a.2xlarge`:
+With [Crabbox configured for Boat](https://github.com/openclaw/crabbox/blob/main/docs/providers/ascii-box.md),
+run the Go tests, build the CLI, and check its version on one small Boat box
+(2 vCPUs and 4 GB of RAM):
 
 ```bash
 crabbox job run check-linux
