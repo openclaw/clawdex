@@ -36,7 +36,13 @@ func (r Repo) Init(ctx context.Context) error {
 	if err := mirror.EnsureRepo(ctx, mirror.Options{RepoPath: r.Path, Branch: r.Config.Git.Branch}); err != nil {
 		return err
 	}
-	if err := writeDataConfig(filepath.Join(r.Path, "clawdex.toml"), r.Config); err != nil {
+	path := filepath.Join(r.Path, "clawdex.toml")
+	if r.Config.Git.Remote == "" {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := writeDataConfig(path, r.Config); err != nil {
 		return err
 	}
 	if strings.TrimSpace(r.Config.Git.Remote) != "" {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openclaw/clawdex/internal/repo"
 	"github.com/openclaw/clawdex/internal/safefile"
 )
 
@@ -357,6 +358,124 @@ func mustRunArchive(t *testing.T, config string, args ...string) {
 	var out bytes.Buffer
 	if err := Execute(append([]string{"--config", config}, args...), &out, &out); err != nil {
 		t.Fatalf("%v: %v: %s", args, err, &out)
+	}
+}
+
+func TestWindowsRootRelativeArchive(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows volume semantics")
+	}
+	dir := t.TempDir()
+	if sameArchive(filepath.Join(dir, "Contacts"), filepath.Join(dir, "contacts")) {
+		t.Fatal("assumed a missing directory is case insensitive")
+	}
+	t.Chdir(dir)
+	target := strings.TrimPrefix(dir, filepath.VolumeName(dir))
+	got, err := repo.AbsoluteArchivePath(target)
+	if err != nil || !sameArchive(got, dir) {
+		t.Fatalf("resolved %q as %q: %v", target, got, err)
+	}
+}
+
+func TestArchiveSelectorPreservesSpaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Win32 normalizes trailing spaces")
+	}
+	cfg, data := testPaths(t)
+	for _, args := range [][]string{{"init", data + " "}, {"--repo", data + " ", "person", "add", "Ada"}} {
+		mustRunArchive(t, cfg, args...)
+	}
+	if _, err := os.Stat(filepath.Join(data+" ", "people", "ada", "person.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Fatal("trimmed path was initialized")
+	}
+}
+
+func TestExplicitArchiveSelectionBypassesBrokenDefaults(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Setenv("CLAWDEX_REPO", t.TempDir()+"/missing/../data")
+	var out bytes.Buffer
+	for _, args := range [][]string{{"init", data}, {"config", "set", "repo_path", data}, {"config", "show"}} {
+		if err := Execute(append([]string{"--config", cfg}, args...), &out, &out); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+func TestRelativeArchiveKeepsItsOriginalDirectory(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Chdir(filepath.Dir(data))
+	var out bytes.Buffer
+	if err := Execute([]string{"--config", cfg, "--dry-run", "config", "set", "repo_path", "contacts"}, &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	var preview repo.Config
+	if err := json.Unmarshal(out.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "contacts"}, {"config", "set", "repo_path", "contacts"}} {
+		mustRunArchive(t, cfg, args...)
+		want, err := filepath.EvalSymlinks(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := repo.LoadConfig(cfg); err != nil || saved.RepoPath != want || preview.RepoPath != want {
+			t.Errorf("preview %q, saved %q, want %q: %v", preview.RepoPath, saved.RepoPath, want, err)
+		}
+	}
+}
+
+func TestInitThroughSymlinkedHome(t *testing.T) {
+	cfg, home := testPaths(t)
+	if err := os.Symlink(t.TempDir(), home); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CLAWDEX_REPO", "")
+	mustRunArchive(t, cfg, "init")
+	mustRunArchive(t, cfg, "config", "set", "git.remote", t.TempDir())
+}
+
+func TestArchiveResolvesSymlinksBeforeSelectingBackup(t *testing.T) {
+	cfg, data := testPaths(t)
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(data, "current"); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.WriteFile(cfg, []byte("repo_path = 'current/../legacy'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRunArchive(t, cfg, "init")
+	if _, err := os.Stat(filepath.Join(filepath.Dir(data), "legacy", "people")); err != nil {
+		t.Error(err)
+	}
+	mustRunArchive(t, cfg, "init", "current/../other")
+	if _, err := os.Stat(filepath.Join(filepath.Dir(data), "other", "people")); err != nil {
+		t.Fatal(err)
+	}
+	mustRunArchive(t, cfg, "init", "current", "--remote", t.TempDir())
+	saved, err := os.ReadFile(cfg)
+	if err != nil || bytes.Contains(saved, []byte("current")) {
+		t.Errorf("saved a movable symlink: %s, %v", saved, err)
+	}
+}
+
+func TestChangingArchiveClearsSavedBackup(t *testing.T) {
+	cfg, data := testPaths(t)
+	backup := t.TempDir()
+	mustRunArchive(t, cfg, "init", data, "--remote", backup)
+	mustRunArchive(t, cfg, "config", "set", "repo_path", t.TempDir())
+	if saved, err := repo.LoadConfig(cfg); err != nil || saved.Git.Remote != "" {
+		t.Fatalf("reused the previous archive's backup: %v", err)
+	}
+	mustRunArchive(t, cfg, "init", data)
+	if metadata, err := repo.LoadConfig(filepath.Join(data, "clawdex.toml")); err != nil || metadata.Git.Remote != backup {
+		t.Fatalf("lost backup metadata: %v", err)
 	}
 }
 

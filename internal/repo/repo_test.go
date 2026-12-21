@@ -34,6 +34,42 @@ func TestConfigLoadWriteAndResolve(t *testing.T) {
 	}
 }
 
+func TestConfigUpdateReplacesTargetAtomically(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "settings"), filepath.Join(dir, "config.toml")
+	if err := WriteConfig(target, DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	before, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Git.Remote = "backup"
+	if err := WriteConfig(link, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(target); err != nil || os.SameFile(before, after) {
+		t.Fatal("config was truncated in place")
+	}
+	if loaded, err := LoadConfig(target); err != nil || loaded.Git.Remote != "backup" {
+		t.Fatalf("lost the symlink target: %v", err)
+	}
+	missing := filepath.Join(dir, "new.toml")
+	if err := os.Symlink("new/settings", missing); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteConfig(missing, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := LoadConfig(filepath.Join(dir, "new/settings")); err != nil || loaded.Git.Remote != "backup" {
+		t.Fatalf("missing target was not created: %v", err)
+	}
+}
+
 func TestNormalizeFillsDefaults(t *testing.T) {
 	cfg := Config{}
 	cfg.Normalize()

@@ -45,7 +45,13 @@ clawdex config set google.default_account you@gmail.com
 Those four keys are supported by `config set`. Edit repair settings directly
 in the user-level TOML file. `--dry-run` previews the resolved config without
 writing. `init DIR --remote URL` saves the selected repo and remote there
-unless `--no-config` is supplied; an omitted remote retains existing config.
+unless `--no-config` is supplied. When `init DIR` or `config set repo_path`
+switches archives, the previous archive’s remote is cleared from the app
+configuration. The selected archive keeps its own origin unless you set a
+new remote. Reusing the same directory preserves the saved remote.
+Clawdex resolves symlinks and saves an absolute path when you initialize
+an archive or set its path. Changing or clearing a remote leaves the saved
+path alone. Settings are replaced atomically.
 
 The serialized `git.auto_pull`, `git.auto_push`, `google.adapter`, and
 `apple.enabled` settings are reserved. Commands do not use them to enable,
@@ -60,7 +66,11 @@ CLAWDEX_REPO=/tmp/scratch clawdex import apple --dry-run
 ```
 
 `--repo` takes precedence over `CLAWDEX_REPO` and the configured repo path.
-These selectors do not change the saved configuration.
+These selectors leave the saved repo path unchanged. With no positional
+directory, `init` uses the same selection, including in dry runs. A different
+archive uses its own Git origin. Passing `--remote` when initializing it sets
+that origin and leaves your default archive’s remote alone. An explicit
+`init DIR` takes precedence and saves that path unless you pass `--no-config`.
 
 ## Global flags
 

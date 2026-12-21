@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/openclaw/clawdex/internal/safefile"
 	crawlconfig "github.com/openclaw/crawlkit/config"
+	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -83,6 +86,10 @@ func LoadConfig(path string) (Config, error) {
 	if _, err := os.Stat(crawlconfig.ExpandHome(path)); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			cfg.Normalize()
+			// A generated path has no saved backup that needs confirmation.
+			if canonical, err := AbsoluteArchivePath(cfg.RepoPath); err == nil {
+				cfg.RepoPath = canonical
+			}
 			return cfg, nil
 		}
 		return Config{}, err
@@ -96,7 +103,20 @@ func LoadConfig(path string) (Config, error) {
 
 func WriteConfig(path string, cfg Config) error {
 	cfg.Normalize()
-	return crawlconfig.WriteTOML(path, cfg, 0o600)
+	data, err := toml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	// Replace the target of an existing configuration symlink, not the link.
+	target, err := AbsoluteArchivePath(crawlconfig.ExpandHome(path))
+	if err != nil {
+		return err
+	}
+	dir, name := filepath.Split(target)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return safefile.AtomicWriteFile(dir, name, data, 0o600)
 }
 
 func (c *Config) Normalize() {
@@ -104,10 +124,10 @@ func (c *Config) Normalize() {
 	if c.Version == 0 {
 		c.Version = 1
 	}
-	if strings.TrimSpace(c.RepoPath) == "" {
+	if c.RepoPath == "" {
 		c.RepoPath = def.RepoPath
 	}
-	c.RepoPath = crawlconfig.ExpandHome(c.RepoPath)
+	c.RepoPath = expandArchivePath(c.RepoPath)
 	c.Git.Remote = strings.TrimSpace(c.Git.Remote)
 	c.Git.Branch = strings.TrimSpace(c.Git.Branch)
 	if c.Git.Branch == "" {
@@ -119,14 +139,59 @@ func (c *Config) Normalize() {
 }
 
 func ResolveRepoPath(flagRepo string, cfg Config) (string, error) {
-	switch {
-	case strings.TrimSpace(flagRepo) != "":
-		return crawlconfig.ExpandHome(flagRepo), nil
-	case strings.TrimSpace(os.Getenv(RepoEnv)) != "":
-		return crawlconfig.ExpandHome(os.Getenv(RepoEnv)), nil
-	case strings.TrimSpace(cfg.RepoPath) != "":
-		return crawlconfig.ExpandHome(cfg.RepoPath), nil
-	default:
-		return "", errors.New("contacts repo not configured; run clawdex init DIR or pass --repo DIR")
+	for _, path := range []string{flagRepo, os.Getenv(RepoEnv), cfg.RepoPath} {
+		if path != "" {
+			return expandArchivePath(path), nil
+		}
 	}
+	return "", errors.New("contacts repo not configured; run clawdex init DIR or pass --repo DIR")
+}
+
+func expandArchivePath(path string) string {
+	// ExpandHome trims its input. Spaces are significant in an archive name.
+	if suffix, ok := strings.CutPrefix(path, "~/"); ok {
+		return crawlconfig.ExpandHome("~/") + filepath.FromSlash(suffix)
+	}
+	if path == "~" {
+		return crawlconfig.ExpandHome(path)
+	}
+	return path
+}
+
+func AbsoluteArchivePath(path string) (string, error) {
+	// Abs and Join collapse ".." before the filesystem can follow symlinks.
+	if runtime.GOOS == "windows" {
+		// Windows resolves root-relative paths against the current volume.
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		path = absolute
+	} else if !filepath.IsAbs(path) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		path = cwd + string(filepath.Separator) + path
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	// A new archive can have several missing directories below an existing symlink.
+	parent, name := filepath.Split(strings.TrimRight(path, string(filepath.Separator)))
+	if parent == "" || name == ".." || name == "" {
+		return "", err
+	}
+	if link, readErr := os.Readlink(path); readErr == nil {
+		if !filepath.IsAbs(link) {
+			link = parent + link
+		}
+		return AbsoluteArchivePath(link)
+	}
+	resolved, err = AbsoluteArchivePath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, name), nil
 }

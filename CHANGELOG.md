@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Honor `--repo` and `CLAWDEX_REPO` in `init` and its preview when no directory is supplied.
+- Clear the saved Git remote when switching archives with `init DIR` or `config set repo_path`. Keep the selected archive’s existing backup metadata.
+- Preserve spaces in archive names and save absolute paths so changing the working directory cannot redirect an archive.
+- Replace settings atomically so a failed write cannot truncate the previous configuration.
+- Update CrawlKit to 0.19.1 and preserve symlink traversal in home-relative paths.
 - Keep local history intact when a push is rejected. Push no longer retries through an automatic rebase.
 - Ignore Git paths inherited from hooks and refuse to use a parent checkout for an incomplete archive.
 - Keep a contact’s original ID and recovered metadata when an import repairs damaged Markdown and updates the same contact. Stop repair if conflicting IDs cannot be distinguished.

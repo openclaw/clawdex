@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
+	"os"
 	"runtime/debug"
 	"strings"
 
@@ -71,12 +73,18 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	dataCfg := cfg
+	if command, _, _ := strings.Cut(kctx.Command(), " "); command != "config" {
+		path, err := repo.ResolveRepoPath(cmp.Or(root.Init.Dir, root.Repo), cfg)
+		if err != nil {
+			return err
+		}
+		dataCfg, err = configForArchive(cfg, path)
+		if err != nil {
+			return err
+		}
+	}
 	if root.DryRun {
 		dataCfg.Repair.AutoRepair = false
-	}
-	repoPath, err := repo.ResolveRepoPath(root.Repo, cfg)
-	if err != nil {
-		repoPath = cfg.RepoPath
 	}
 	r := &Runtime{
 		ctx:        context.Background(),
@@ -85,11 +93,47 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 		root:       &root,
 		configPath: configPath,
 		cfg:        cfg,
-		repo:       repo.Open(repoPath, dataCfg),
+		repo:       repo.Open(dataCfg.RepoPath, dataCfg),
 	}
 	r.store = index.New(r.repo)
 	kctx.Bind(r)
 	return kctx.Run(r)
+}
+
+func configForArchive(cfg repo.Config, path string) (repo.Config, error) {
+	saved := cfg.RepoPath
+	cfg.RepoPath = path
+	cfg.Normalize()
+	if strings.Contains(cfg.RepoPath, "..") {
+		resolved, err := repo.AbsoluteArchivePath(cfg.RepoPath)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.RepoPath = resolved
+	}
+	if cfg.Git.Remote != "" && !sameArchive(saved, cfg.RepoPath) {
+		// Never carry a backup destination across archives.
+		cfg.Git.Remote = ""
+	}
+	return cfg, nil
+}
+
+func sameArchive(a, b string) bool {
+	if a == b {
+		return true
+	}
+	left, errA := os.Stat(a)
+	right, errB := os.Stat(b)
+	if errA == nil && errB == nil {
+		return os.SameFile(left, right)
+	}
+	if !errors.Is(errA, os.ErrNotExist) || !errors.Is(errB, os.ErrNotExist) {
+		return false
+	}
+	absA, errA := repo.AbsoluteArchivePath(a)
+	absB, errB := repo.AbsoluteArchivePath(b)
+	// Missing leaf names may still be case-sensitive, including on Windows.
+	return errA == nil && errB == nil && absA == absB
 }
 
 func ExitCode(err error) int {
