@@ -1,56 +1,24 @@
-package discrawl
+package dm
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/openclaw/clawdex/internal/model"
 )
 
-type Adapter struct {
-	DBPath string
-	Binary string
-}
-
-type dmRow struct {
+type discrawlRow struct {
 	ChannelID     string `json:"channel_id"`
 	Name          string `json:"name"`
-	Messages      int    `json:"messages"`
-	FirstMessage  string `json:"first_message"`
-	LastMessage   string `json:"last_message"`
 	CounterpartID string `json:"counterpart_id"`
 }
 
-func (a Adapter) ListDMContacts(ctx context.Context, minMessages int) ([]model.SourceContact, error) {
-	if minMessages < 1 {
-		minMessages = 1
+func Discrawl(ctx context.Context, path string, minMessages int) ([]model.SourceContact, error) {
+	if strings.TrimSpace(path) == "" {
+		path = "~/.discrawl/discrawl.db"
 	}
-	dbPath, err := resolveDBPath(a.DBPath)
-	if err != nil {
-		return nil, err
-	}
-	binary := strings.TrimSpace(a.Binary)
-	if binary == "" {
-		binary = "sqlite3"
-	}
-	query := fmt.Sprintf(dmQuery, minMessages)
-	// #nosec G204 -- sqlite3 is a configured binary and all arguments are passed without a shell.
-	cmd := exec.CommandContext(ctx, binary, "-json", "-readonly", dbPath, query)
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, sqliteErr(err)
-	}
-	var rows []dmRow
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return nil, nil
-	}
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := queryRows[discrawlRow](ctx, "discrawl", path, discrawlQuery, minMessages)
+	if err != nil || rows == nil {
 		return nil, err
 	}
 	out := make([]model.SourceContact, 0, len(rows))
@@ -74,39 +42,12 @@ func (a Adapter) ListDMContacts(ctx context.Context, minMessages int) ([]model.S
 	return out, nil
 }
 
-func resolveDBPath(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		path = filepath.Join(home, ".discrawl", "discrawl.db")
-	}
-	if strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		path = filepath.Join(home, strings.TrimPrefix(path, "~/"))
-	}
-	return filepath.Abs(path)
-}
-
-func sqliteErr(err error) error {
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		return fmt.Errorf("discrawl sqlite query: %s", strings.TrimSpace(string(exitErr.Stderr)))
-	}
-	return err
-}
-
-const dmQuery = `
+const discrawlQuery = `
 with dm as (
   select
     c.id as channel_id,
     c.name as name,
-    count(m.id) as messages,
-    min(m.created_at) as first_message,
-    max(m.created_at) as last_message
+    count(m.id) as messages
   from channels c
   join messages m on m.channel_id = c.id
   where c.guild_id = '@me' and c.kind = 'dm'
@@ -132,9 +73,6 @@ author_counts as (
 select
   dm.channel_id,
   dm.name,
-  dm.messages,
-  dm.first_message,
-  dm.last_message,
   coalesce((
     select ac.author_id
     from author_counts ac, self

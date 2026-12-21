@@ -29,7 +29,7 @@ type CLI struct {
 	ConfigC  ConfigCmd   `cmd:"" name:"config" help:"Show or edit clawdex config"`
 	Person   PersonCmd   `cmd:"" help:"Manage people"`
 	Note     NoteCmd     `cmd:"" help:"Manage notes"`
-	Timeline TimelineCmd `cmd:"" help:"Show person timeline"`
+	Timeline NoteListCmd `cmd:"" help:"Show person timeline"`
 	Search   SearchCmd   `cmd:"" help:"Search people and notes"`
 	Import   ImportCmd   `cmd:"" help:"Import contacts into local markdown"`
 	Sync     SyncCmd     `cmd:"" help:"Preview sync with address books"`

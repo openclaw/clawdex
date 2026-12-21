@@ -46,8 +46,12 @@ clawdex person show person_01234567-89ab-4cde-8f01-23456789abcd  # exact ID
 ```
 
 `show` accepts a stable `person_<UUID>` ID, a name or name slug, an email,
-or a phone number. An exact ID takes precedence; otherwise the match must
-be unambiguous. If multiple people share a key, the
+or a phone number. Phone lookup ignores formatting and recognizes `tel:`,
+dial pauses and waits (`,`, `;`, `p`, `w`), and extensions such as `x42`, `ext. #42`, `extn. 42`, `extension 42`,
+`#42` and `;ext=42`. Other letters must match the stored phone text.
+For example, `1 (800) FLOWERS` matches `1-800-FLOWERS`, while `ticket555`
+cannot select a contact by the number `555`.
+An exact ID takes precedence. Other matches must be unambiguous. If multiple people share a key, the
 command errors and asks you to be more specific.
 
 ## Edit

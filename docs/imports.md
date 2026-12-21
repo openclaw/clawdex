@@ -1,32 +1,14 @@
----
-written_by: ai
----
-
 # Imports
 
-Imports project an external contact graph into the same markdown shape
-clawdex uses everywhere else. They are **local-only**: every import only
-writes to your data repo. No address book on Apple, Google, X, or Discord
-is mutated by any `clawdex import` subcommand.
+Imports update your local Markdown files. They never write to the source
+address book or archive. Preview an import with `--dry-run`.
 
-If you want to push changes back into Apple Contacts or Google Contacts, see
-[Sync](#sync-preview-only) below — it's preview-only today.
-
-## What gets written
-
-Each import returns a list of `ImportChange` rows, printed as TSV:
+The default output lists each change as a tab-separated action, name and
+person ID. Unchanged records are omitted. Use `--json` for structured output.
 
 ```text
-add        Sally O'Malley   sally-o-malley
-update     Bo Burnham       bo-burnham
-unchanged  Frank Booth      frank-booth
-```
-
-Combine with `--dry-run` to preview without writing:
-
-```bash
-clawdex import apple --dry-run
-clawdex import google --account you@gmail.com --dry-run
+create    Sally O'Malley   person_01234567-89ab-4cde-8f01-23456789abcd
+update    Ada Lovelace     person_23456789-abcd-4def-8123-456789abcdef
 ```
 
 ## Apple Contacts
@@ -69,7 +51,7 @@ clawdex import google --account you@gmail.com
 clawdex import google --account you@gmail.com --avatars
 ```
 
-The Google adapter shells out to [`gog`](https://github.com/steipete/gogcli),
+The Google adapter shells out to [`gog`](https://github.com/openclaw/gogcli),
 the local-first Google Workspace CLI. You need to be authenticated there
 first:
 
@@ -90,6 +72,8 @@ and stores them locally. Empty contact lists succeed; pagination continues throu
 empty pages when a next-page token is present.
 
 ## Birdclaw — X / Twitter DMs
+
+Both DM importers require `sqlite3` with JSON output support on your PATH.
 
 ```bash
 clawdex import birdclaw --dry-run
@@ -119,7 +103,7 @@ clawdex import discrawl --db ~/.discrawl/discrawl.db
 ```
 
 Same shape as birdclaw, but reads from
-[discrawl](https://github.com/steipete/discrawl)'s SQLite cache. Discord
+[discrawl](https://github.com/openclaw/discrawl)'s SQLite cache. Discord
 handles land under `accounts.discord`. The database is opened read-only without
 SQLite's immutable hint so committed WAL records remain visible during a live
 Discrawl session. It uses the same read-only, literal-path handling as Birdclaw.

@@ -91,7 +91,7 @@ To verify the release pipeline without publishing, run it on green `main` with
 the current released version and `dry_run=true`:
 
 ```bash
-gh workflow run release-unified.yml --repo openclaw/clawdex --ref main -f version=0.3.1 -F dry_run=true
+gh workflow run release-unified.yml --repo openclaw/clawdex --ref main -f version=0.4.2 -F dry_run=true
 ```
 
 This builds, signs, and independently verifies artifacts without creating tags,

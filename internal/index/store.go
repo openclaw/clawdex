@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -35,7 +36,6 @@ func (s Store) AddPerson(name string, emails, phones, tags []string, now time.Ti
 	for i, phone := range cleanList(phones) {
 		p.Phones = append(p.Phones, model.ContactValue{Value: phone, Label: "other", Source: "manual", Primary: i == 0})
 	}
-	p.Body = "# " + p.Name + "\n"
 	p, err := s.createPerson(p)
 	if err != nil {
 		return model.Person{}, err
@@ -43,14 +43,13 @@ func (s Store) AddPerson(name string, emails, phones, tags []string, now time.Ti
 	return p, s.Rebuild()
 }
 
-// createPerson writes p into the first free person directory for its name.
-// Creation is exclusive, so a concurrent writer that claims the same
-// directory first moves this person to the next suffix instead of being
-// overwritten.
+// A concurrent creator can claim a free path between the lookup and exclusive write.
 func (s Store) createPerson(p model.Person) (model.Person, error) {
+	p.Body = "# " + p.Name + "\n"
+	slug := model.Slug(p.Name)
 	start := 0
 	for {
-		dir, index, err := s.uniquePersonDirFrom(model.Slug(p.Name), start)
+		dir, index, err := uniquePath(s.Repo.PeopleDir(), slug, "", start)
 		if err != nil {
 			return model.Person{}, err
 		}
@@ -113,18 +112,24 @@ func (s Store) FindPerson(query string) (model.Person, error) {
 	var matches []model.Person
 	nq := model.NormalizeName(query)
 	eq := model.NormalizeEmail(query)
-	pq := model.NormalizePhone(query)
+	pq, numeric := phoneLookupKey(query)
+	slug := model.Slug(query)
 	for _, p := range people {
 		switch {
 		case p.ID == query:
 			return p, nil
-		case model.Slug(p.Name) == model.Slug(query):
+		case model.Slug(p.Name) == slug:
 			matches = append(matches, p)
 		case strings.Contains(model.NormalizeName(p.Name), nq):
 			matches = append(matches, p)
 		case personHasEmail(p, eq):
 			matches = append(matches, p)
-		case pq != "" && personHasPhone(p, pq):
+		case numeric && pq != "" && personHasPhone(p, pq):
+			matches = append(matches, p)
+		case !numeric && pq != "" && slices.ContainsFunc(p.Phones, func(v model.ContactValue) bool {
+			key, _ := phoneLookupKey(v.Value)
+			return key == pq
+		}):
 			matches = append(matches, p)
 		}
 	}
@@ -148,10 +153,10 @@ func (s Store) AddNote(personQuery string, note model.Note) (model.Note, error) 
 	}
 	note.PersonID = p.ID
 	dir := filepath.Join(filepath.Dir(p.Path), "notes")
-	fileName := markdown.NoteFileName(note)
+	stem := strings.TrimSuffix(markdown.NoteFileName(note), ".md")
 	start := 0
 	for {
-		path, index, err := uniqueNotePath(dir, fileName, start)
+		path, index, err := uniquePath(dir, stem, ".md", start)
 		if err != nil {
 			return model.Note{}, err
 		}
@@ -170,11 +175,9 @@ func (s Store) AddNote(personQuery string, note model.Note) (model.Note, error) 
 	}
 }
 
-func uniqueNotePath(dir, fileName string, start int) (string, int, error) {
-	ext := filepath.Ext(fileName)
-	stem := strings.TrimSuffix(fileName, ext)
+func uniquePath(dir, stem, ext string, start int) (string, int, error) {
 	for i := start; ; i++ {
-		candidate := fileName
+		candidate := stem + ext
 		if i > 0 {
 			candidate = fmt.Sprintf("%s-%d%s", stem, i+1, ext)
 		}
@@ -338,31 +341,6 @@ func (s Store) Rebuild() error {
 	return nil
 }
 
-func (s Store) uniquePersonDir(slug string) (string, error) {
-	dir, _, err := s.uniquePersonDirFrom(slug, 0)
-	return dir, err
-}
-
-func (s Store) uniquePersonDirFrom(slug string, start int) (string, int, error) {
-	if slug == "" {
-		slug = "person"
-	}
-	for i := start; ; i++ {
-		candidate := slug
-		if i > 0 {
-			candidate = fmt.Sprintf("%s-%d", slug, i+1)
-		}
-		path := filepath.Join(s.Repo.PeopleDir(), candidate)
-		_, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return path, i, nil
-		}
-		if err != nil {
-			return "", 0, err
-		}
-	}
-}
-
 func cleanList(values []string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -411,6 +389,30 @@ func personSearchText(p model.Person) string {
 	return strings.ToLower(strings.Join(parts, " "))
 }
 
+var (
+	extension  = regexp.MustCompile(`;?(?:ext(?:n|ension)?|x|#)[:=#]*([0-9]+)$`)
+	dialString = regexp.MustCompile(`^[0-9](?:[0-9,;*#]|[pw]+[0-9*#])*$`)
+)
+
+func phoneLookupKey(query string) (string, bool) {
+	if strings.Contains(query, "@") || !strings.ContainsAny(query, "0123456789") {
+		return "", false
+	}
+	// Remove formatting before recognizing extensions, keeping letters
+	// significant in vanity numbers and mixed text like ticket555.
+	key := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.Is(unicode.Dash, r) || strings.ContainsRune("+()./", r) {
+			return -1
+		}
+		return r
+	}, strings.TrimPrefix(strings.ToLower(strings.TrimSpace(query)), "tel:"))
+	key = extension.ReplaceAllString(key, "#$1")
+	if dialString.MatchString(key) {
+		return model.NormalizePhone(key), true
+	}
+	return strings.TrimPrefix(key, "00"), false
+}
+
 func phoneSearchQuery(query string) string {
 	for _, r := range query {
 		if r >= '0' && r <= '9' || unicode.IsSpace(r) || strings.ContainsRune("+()-.", r) {
@@ -438,9 +440,7 @@ func snippet(body, query string) string {
 	matchRune := len([]rune(before))
 	queryRunes := len([]rune(query))
 	bodyRunes := []rune(body)
-	start := matchRune - 40
-	start = max(start, 0)
-	end := matchRune + queryRunes + 80
-	end = min(end, len(bodyRunes))
+	start := max(matchRune-40, 0)
+	end := min(matchRune+queryRunes+80, len(bodyRunes))
 	return strings.TrimSpace(string(bodyRunes[start:end]))
 }

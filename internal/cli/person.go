@@ -109,18 +109,18 @@ type PersonAvatarSetCmd struct {
 }
 
 func (c *PersonAvatarSetCmd) Run(r *Runtime) error {
-	p, err := r.store.FindPerson(c.Person)
-	if err != nil {
-		return err
-	}
 	if r.root.DryRun {
+		p, err := r.store.FindPerson(c.Person)
+		if err != nil {
+			return err
+		}
 		ref, err := avatar.ValidateManual(r.repo.Path, p, c.File)
 		if err != nil {
 			return err
 		}
 		return r.print(map[string]any{"would_set_avatar": p.ID, "mime": ref.MIME, "sha256": ref.SHA256})
 	}
-	p, err = r.store.SetAvatar(c.Person, c.File, time.Now())
+	p, err := r.store.SetAvatar(c.Person, c.File, time.Now())
 	if err != nil {
 		return err
 	}
@@ -156,14 +156,14 @@ type PersonAvatarClearCmd struct {
 }
 
 func (c *PersonAvatarClearCmd) Run(r *Runtime) error {
-	p, err := r.store.FindPerson(c.Person)
-	if err != nil {
-		return err
-	}
 	if r.root.DryRun {
+		p, err := r.store.FindPerson(c.Person)
+		if err != nil {
+			return err
+		}
 		return r.print(map[string]any{"would_clear_avatar": p.ID})
 	}
-	p, err = r.store.ClearAvatar(c.Person, time.Now())
+	p, err := r.store.ClearAvatar(c.Person, time.Now())
 	if err != nil {
 		return err
 	}

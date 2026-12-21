@@ -50,6 +50,8 @@ type Person struct {
 	Path        string                    `json:"path,omitempty" yaml:"-"`
 	Body        string                    `json:"body,omitempty" yaml:"-"`
 	Extra       map[string]map[string]any `json:"extra,omitempty" yaml:"-"`
+	// An import can write a salvaged contact again in the same command.
+	DamagedYAML string `json:"-" yaml:"-"`
 }
 
 type Note struct {

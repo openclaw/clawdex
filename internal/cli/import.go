@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/openclaw/clawdex/internal/apple"
-	"github.com/openclaw/clawdex/internal/birdclaw"
-	"github.com/openclaw/clawdex/internal/discrawl"
+	"github.com/openclaw/clawdex/internal/dm"
 	"github.com/openclaw/clawdex/internal/google"
+	"github.com/openclaw/clawdex/internal/model"
 )
 
 type ImportCmd struct {
@@ -65,11 +65,7 @@ func (c *ImportAppleCmd) Run(r *Runtime) error {
 			}
 		}
 	}
-	changes, err := r.store.ImportContacts("apple", apple.ToSourceContacts(contacts, c.Avatars), r.root.DryRun, time.Now())
-	if err != nil {
-		return err
-	}
-	return r.print(changes)
+	return r.importContacts("apple", apple.ToSourceContacts(contacts, c.Avatars))
 }
 
 type ImportGoogleCmd struct {
@@ -86,11 +82,7 @@ func (c *ImportGoogleCmd) Run(r *Runtime) error {
 	if err != nil {
 		return err
 	}
-	changes, err := r.store.ImportContacts("google", contacts, r.root.DryRun, time.Now())
-	if err != nil {
-		return err
-	}
-	return r.print(changes)
+	return r.importContacts("google", contacts)
 }
 
 type ImportDiscrawlCmd struct {
@@ -104,23 +96,23 @@ type ImportBirdclawCmd struct {
 }
 
 func (c *ImportBirdclawCmd) Run(r *Runtime) error {
-	contacts, err := (birdclaw.Adapter{DBPath: c.DBPath}).ListDMContacts(r.ctx, c.MinMessages)
+	contacts, err := dm.Birdclaw(r.ctx, c.DBPath, c.MinMessages)
 	if err != nil {
 		return err
 	}
-	changes, err := r.store.ImportContacts("x", contacts, r.root.DryRun, time.Now())
-	if err != nil {
-		return err
-	}
-	return r.print(changes)
+	return r.importContacts("x", contacts)
 }
 
 func (c *ImportDiscrawlCmd) Run(r *Runtime) error {
-	contacts, err := (discrawl.Adapter{DBPath: c.DBPath}).ListDMContacts(r.ctx, c.MinMessages)
+	contacts, err := dm.Discrawl(r.ctx, c.DBPath, c.MinMessages)
 	if err != nil {
 		return err
 	}
-	changes, err := r.store.ImportContacts("discord", contacts, r.root.DryRun, time.Now())
+	return r.importContacts("discord", contacts)
+}
+
+func (r *Runtime) importContacts(source string, contacts []model.SourceContact) error {
+	changes, err := r.store.ImportContacts(source, contacts, r.root.DryRun, time.Now())
 	if err != nil {
 		return err
 	}

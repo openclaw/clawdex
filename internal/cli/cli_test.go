@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -332,35 +333,22 @@ func TestExecuteGitStatusAndDryRun(t *testing.T) {
 	}
 }
 
-func TestExecuteImportDiscrawlErrors(t *testing.T) {
-	cfg, data := testPaths(t)
-	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+func TestImportDMErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell stub")
+	}
+	cfg, _ := testPaths(t)
+	bin := filepath.Join(t.TempDir(), "sqlite3")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho locked >&2\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fakeSQLite := filepath.Join(t.TempDir(), "sqlite3")
-	if err := os.WriteFile(fakeSQLite, []byte("#!/bin/sh\necho locked >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", filepath.Dir(fakeSQLite)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := Execute([]string{"--config", cfg, "import", "discrawl", "--db", filepath.Join(t.TempDir(), "discrawl.db")}, &out, &errOut); err == nil {
-		t.Fatal("expected discrawl import error")
-	}
-}
-
-func TestExecuteImportBirdclawErrors(t *testing.T) {
-	cfg, data := testPaths(t)
-	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
-		t.Fatal(err)
-	}
-	fakeSQLite := filepath.Join(t.TempDir(), "sqlite3")
-	if err := os.WriteFile(fakeSQLite, []byte("#!/bin/sh\necho locked >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", filepath.Dir(fakeSQLite)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := Execute([]string{"--config", cfg, "import", "birdclaw", "--db", filepath.Join(t.TempDir(), "birdclaw.sqlite")}, &out, &errOut); err == nil {
-		t.Fatal("expected birdclaw import error")
+	t.Setenv("PATH", filepath.Dir(bin))
+	for _, name := range []string{"birdclaw", "discrawl"} {
+		var out bytes.Buffer
+		err := Execute([]string{"--config", cfg, "import", name}, &out, &out)
+		if err == nil || !strings.Contains(err.Error(), name+" sqlite query: locked") {
+			t.Errorf("%s import error = %v", name, err)
+		}
 	}
 }
 

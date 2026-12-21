@@ -45,7 +45,7 @@ func (r *Runtime) print(value any) error {
 
 func (r *Runtime) printPerson(p model.Person) error {
 	if r.root.JSON {
-		return r.print(p)
+		return r.printJSON(p)
 	}
 	if r.root.Plain {
 		_, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\n", p.ID, p.Name, p.Path)
@@ -69,26 +69,21 @@ func (r *Runtime) printPerson(p model.Person) error {
 
 func (r *Runtime) printPeople(people []model.Person) error {
 	if r.root.JSON {
-		return r.print(people)
+		return r.printJSON(people)
 	}
 	for _, p := range people {
+		field := firstEmail(p)
 		if r.root.Plain {
-			if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\n", p.ID, p.Name, p.Path); err != nil {
-				return err
-			}
-		} else {
-			if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\n", p.ID, p.Name, firstEmail(p)); err != nil {
-				return err
-			}
+			field = p.Path
+		}
+		if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\n", p.ID, p.Name, field); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (r *Runtime) printTimeline(notes []model.Note) error {
-	if r.root.JSON {
-		return r.print(notes)
-	}
 	for _, n := range notes {
 		if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\t%s\n", n.OccurredAt.Format(time.RFC3339), n.Kind, n.Source, strings.ReplaceAll(n.Body, "\n", " ")); err != nil {
 			return err
@@ -99,14 +94,12 @@ func (r *Runtime) printTimeline(notes []model.Note) error {
 
 func (r *Runtime) printHits(hits []model.SearchHit) error {
 	for _, hit := range hits {
+		second, third := hit.Name, hit.Snippet
 		if r.root.Plain {
-			if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\t%s\n", hit.Kind, hit.ID, hit.Name, hit.Path); err != nil {
-				return err
-			}
-		} else {
-			if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\t%s\n", hit.Kind, hit.Name, hit.Snippet, hit.Path); err != nil {
-				return err
-			}
+			second, third = hit.ID, hit.Name
+		}
+		if _, err := fmt.Fprintf(r.stdout, "%s\t%s\t%s\t%s\n", hit.Kind, second, third, hit.Path); err != nil {
+			return err
 		}
 	}
 	return nil

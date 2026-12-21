@@ -59,18 +59,6 @@ func (c *NoteListCmd) Run(r *Runtime) error {
 	return r.print(notes)
 }
 
-type TimelineCmd struct {
-	Person string `arg:"" help:"Person query"`
-}
-
-func (c *TimelineCmd) Run(r *Runtime) error {
-	notes, err := r.store.Notes(c.Person)
-	if err != nil {
-		return err
-	}
-	return r.printTimeline(notes)
-}
-
 type SearchCmd struct {
 	Query string `arg:"" help:"Search query"`
 }
@@ -87,7 +75,7 @@ func parseOptionalTime(value string) (time.Time, error) {
 	if strings.TrimSpace(value) == "" {
 		return time.Time{}, nil
 	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04", "2006-01-02"} {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04", "2006-01-02"} {
 		t, err := time.Parse(layout, value)
 		if err == nil {
 			return t, nil

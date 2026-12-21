@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,32 +56,43 @@ func NewNote(personID, kind, source, body string, occurredAt, now time.Time, top
 	}
 }
 
-func ReadPerson(root, path string) (model.Person, RepairReport, error) {
+func readDocument[T any](root, path string, salvage func(string) T) (T, string, RepairReport, error) {
+	var value T
 	relative, err := safefile.Relative(root, path)
 	if err != nil {
-		return model.Person{}, RepairReport{}, err
+		return value, "", RepairReport{}, err
 	}
 	data, err := safefile.ReadFile(root, relative)
 	if err != nil {
-		return model.Person{}, RepairReport{}, err
+		return value, "", RepairReport{}, err
 	}
 	front, body, ok := splitFrontmatter(data)
 	report := RepairReport{Path: path}
-	var p model.Person
-	if ok {
-		if err := yaml.Unmarshal([]byte(front), &p); err != nil {
-			report.Needed = true
-			report.Problems = append(report.Problems, "invalid YAML frontmatter: "+err.Error())
-			report.RecoveredMetadata = front
-			p = salvagePerson(front)
-		}
-	} else {
+	if !ok {
 		report.Needed = true
-		report.Problems = append(report.Problems, "missing YAML frontmatter")
-		body = string(data)
+		report.Problems = []string{"missing YAML frontmatter"}
+	} else if err := yaml.Unmarshal([]byte(front), &value); err != nil {
+		report.Needed = true
+		report.Problems = []string{"invalid YAML frontmatter: " + err.Error()}
+		report.RecoveredMetadata = front
+		value = salvage(front)
 	}
-	p.Body = strings.TrimLeft(body, "\n")
-	p.Path = path
+	return value, strings.TrimLeft(body, "\n"), report, nil
+}
+
+func ReadPerson(root, path string) (model.Person, RepairReport, error) {
+	p, body, report, err := readDocument(root, path, salvagePerson)
+	if err != nil {
+		return model.Person{}, RepairReport{}, err
+	}
+	p.Body, p.Path = body, path
+	p.DamagedYAML = report.RecoveredMetadata
+	if p.ID == "" && containsIdentity(p.DamagedYAML, "person_") {
+		p.ID, err = misplacedPersonID(p.DamagedYAML)
+		if err != nil {
+			return model.Person{}, report, fmt.Errorf("%s: %w", path, err)
+		}
+	}
 	report.missing("id", p.ID == "")
 	report.missing("name", strings.TrimSpace(p.Name) == "")
 	report.missing("created_at", p.CreatedAt.IsZero())
@@ -112,7 +124,7 @@ func writePerson(root, path string, p model.Person, write writeFunc) error {
 	if err != nil {
 		return err
 	}
-	body := strings.TrimLeft(p.Body, "\n")
+	body := strings.TrimLeft(recoveredBody(p.Body, p.DamagedYAML), "\n")
 	if body == "" {
 		body = "# " + p.Name + "\n"
 	}
@@ -128,7 +140,6 @@ func RepairPerson(root, path, repairRoot string, p model.Person, report RepairRe
 			return err
 		}
 	}
-	p.Body = recoveredBody(p.Body, report.RecoveredMetadata)
 	return WritePerson(root, path, p)
 }
 
@@ -157,31 +168,14 @@ func RepairNote(root, path, repairRoot string, n model.Note, report RepairReport
 }
 
 func ReadNote(root, path string) (model.Note, RepairReport, error) {
-	relative, err := safefile.Relative(root, path)
+	n, body, report, err := readDocument(root, path, salvageNote)
 	if err != nil {
 		return model.Note{}, RepairReport{}, err
 	}
-	data, err := safefile.ReadFile(root, relative)
-	if err != nil {
-		return model.Note{}, RepairReport{}, err
+	n.Body, n.Path = body, path
+	if n.ID == "" && containsIdentity(report.RecoveredMetadata, "note_") {
+		return model.Note{}, report, fmt.Errorf("%s: ambiguous note ID in damaged metadata", path)
 	}
-	front, body, ok := splitFrontmatter(data)
-	report := RepairReport{Path: path}
-	var n model.Note
-	if ok {
-		if err := yaml.Unmarshal([]byte(front), &n); err != nil {
-			report.Needed = true
-			report.Problems = append(report.Problems, "invalid YAML frontmatter: "+err.Error())
-			report.RecoveredMetadata = front
-			n = salvageNote(front)
-		}
-	} else {
-		report.Needed = true
-		report.Problems = append(report.Problems, "missing YAML frontmatter")
-		body = string(data)
-	}
-	n.Body = strings.TrimLeft(body, "\n")
-	n.Path = path
 	report.missing("id", n.ID == "")
 	report.missing("person_id", n.PersonID == "")
 	report.missing("occurred_at", n.OccurredAt.IsZero())
@@ -238,7 +232,7 @@ func appendFrontmatter(front []byte, body string) []byte {
 	buf.Write(bytes.TrimSpace(front))
 	buf.WriteString("\n---\n")
 	buf.WriteString(strings.TrimLeft(body, "\n"))
-	if !strings.HasSuffix(buf.String(), "\n") {
+	if buf.Bytes()[buf.Len()-1] != '\n' {
 		buf.WriteByte('\n')
 	}
 	return buf.Bytes()
@@ -335,9 +329,73 @@ func repairBackupRel(path string) string {
 	return strings.TrimPrefix(rel, string(filepath.Separator))
 }
 
+func salvageString(raw string) string {
+	var value string
+	if yaml.Unmarshal([]byte(raw), &value) == nil {
+		return value
+	}
+	return strings.Trim(strings.TrimSpace(raw), `"'`)
+}
+
+// If an ID might still be present, do not generate a replacement during repair.
+func containsIdentity(front, prefix string) bool {
+	for line := range strings.SplitSeq(front, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || salvageString(key) != "id" {
+			continue
+		}
+		value = salvageString(value)
+		if value == "" {
+			continue
+		}
+		// Source mappings can have unrelated IDs even if the record has none.
+		if key == strings.TrimLeft(key, " \t") || strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// An indented person ID can create a duplicate id in an external reference.
+// Only recover a unique canonical ID when the other key identifies the source.
+func misplacedPersonID(front string) (string, error) {
+	var fields map[string]yaml.Node
+	if err := yaml.Unmarshal([]byte(front), &fields); err != nil {
+		return "", fmt.Errorf("cannot distinguish IDs in malformed metadata: %w", err)
+	}
+	var candidate string
+	for _, source := range []string{"apple", "google"} {
+		node := fields[source]
+		if node.Kind != yaml.MappingNode {
+			continue
+		}
+		var ids []string
+		for i := 0; i < len(node.Content); i += 2 {
+			if node.Content[i].Value == "id" {
+				ids = append(ids, node.Content[i+1].Value)
+			}
+		}
+		if len(ids) < 2 {
+			continue
+		}
+		for _, id := range ids {
+			if suffix, ok := strings.CutPrefix(id, "person_"); ok && uuid.Validate(suffix) == nil {
+				if candidate != "" && candidate != id {
+					return "", errors.New("ambiguous person IDs in damaged metadata")
+				}
+				candidate = id
+			}
+		}
+	}
+	if candidate == "" {
+		return "", errors.New("ambiguous person ID in damaged metadata")
+	}
+	return candidate, nil
+}
+
 func salvagePerson(front string) model.Person {
 	var p model.Person
-	values := salvageScalars(front)
+	values := salvageScalars(front, false)
 	p.ID = values["id"]
 	p.Name = values["name"]
 	p.SortName = values["sort_name"]
@@ -349,7 +407,7 @@ func salvagePerson(front string) model.Person {
 
 func salvageNote(front string) model.Note {
 	var n model.Note
-	values := salvageScalars(front)
+	values := salvageScalars(front, true)
 	n.ID = values["id"]
 	n.PersonID = values["person_id"]
 	n.Kind = values["kind"]
@@ -366,24 +424,87 @@ func salvageNote(front string) model.Note {
 	return n
 }
 
-func salvageScalars(front string) map[string]string {
+func salvageScalars(front string, note bool) map[string]string {
 	out := map[string]string{}
+	parent, child := len(front), 0
 	for line := range strings.SplitSeq(front, "\n") {
+		width := len(line) - len(strings.TrimLeft(line, " \t"))
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "-") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if width > parent && (child == 0 || width >= child) {
+			if child == 0 {
+				child = width
+			}
+			continue
+		}
+		parent, child = len(front), 0
+		if strings.HasPrefix(line, "-") {
+			var items []yaml.Node
+			if yaml.Unmarshal([]byte(line), &items) != nil || len(items) != 1 ||
+				items[0].Kind != yaml.ScalarNode || items[0].Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+				parent = width
+			}
 			continue
 		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
-		key = strings.TrimSpace(key)
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		// Indentation after a scalar can be accidental. Skip children of
+		// mappings and block values so apple.id cannot replace the record ID.
+		key = salvageString(key)
+		value = strings.TrimSpace(value)
+		if mayContainNestedFields(key, value, note) {
+			parent = width
+		}
+		if key == "id" {
+			value = salvageString(value)
+		} else {
+			value = strings.Trim(value, `"'`)
+		}
+		if key == "id" && out[key] != "" && out[key] != value {
+			delete(out, key)
+			return out
+		}
 		if key != "" {
 			out[key] = value
 		}
 	}
 	return out
+}
+
+func mayContainNestedFields(key, value string, note bool) bool {
+	if strings.HasPrefix(value, "|") || strings.HasPrefix(value, ">") {
+		return true
+	}
+	switch key {
+	case "id":
+		return false
+	case "name", "sort_name", "tags", "created_at", "updated_at":
+		if !note {
+			return false
+		}
+	case "person_id", "kind", "source", "account", "external_id", "direction",
+		"confidence", "privacy", "topics", "occurred_at", "captured_at", "follow_up_at":
+		if note {
+			return false
+		}
+	}
+	if value == "" || strings.HasPrefix(value, "#") {
+		return true
+	}
+	if !strings.ContainsAny(value[:1], "{[&!") {
+		return false
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(value), &doc) != nil || len(doc.Content) == 0 {
+		return true
+	}
+	// A standalone tag or anchor is an empty scalar until its children follow.
+	node := doc.Content[0]
+	return node.Kind == yaml.ScalarNode && node.Value == ""
 }
 
 func splitList(value string) []string {
@@ -406,7 +527,7 @@ func parseTime(value string) time.Time {
 	if strings.TrimSpace(value) == "" {
 		return time.Time{}
 	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02"} {
 		t, err := time.Parse(layout, value)
 		if err == nil {
 			return t.UTC()
@@ -420,11 +541,8 @@ func NoteFileName(n model.Note) string {
 	if t.IsZero() {
 		t = time.Now().UTC()
 	}
-	kind := "note"
-	if strings.TrimSpace(n.Kind) != "" {
-		kind = model.Slug(n.Kind)
-	}
-	if kind == "" || kind == "person" {
+	kind := model.Slug(n.Kind)
+	if kind == "person" {
 		kind = "note"
 	}
 	return fmt.Sprintf("%s-%s.md", t.Format("2006-01-02T15-04-05Z"), kind)
