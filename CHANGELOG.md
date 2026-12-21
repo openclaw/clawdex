@@ -2,25 +2,28 @@
 
 ## Unreleased
 
-- Check for Go module updates weekly and give new releases a seven-day cooldown before opening routine update pull requests.
-- Run Linux Go tests and the CLI build and smoke check on one small Boat box in the `check-linux` Crabbox job.
-- Reject invalid archive markers before initialization and check older relative archive paths against their saved backups before syncing.
-- Use the configured backup when pushing an initialized archive for the first time. Remove a newly added origin if the push fails.
+## 0.5.0 - 2026-12-21
+
+**Highlights:** Clawdex stops pushes to conflicting backup destinations, preserves local commits after a rejected push, and includes Go 1.27.5 security fixes.
+
 - Stop before pushing if an explicit Git push URL could send contacts to a different backup destination than the one configured in Clawdex.
-- Honor `--repo` and `CLAWDEX_REPO` in `init` and its preview when no directory is supplied.
-- Clear the saved Git remote when switching archives with `init DIR` or `config set repo_path`. Keep the selected archive’s existing backup metadata.
-- Preserve spaces in archive names and save absolute paths so changing the working directory cannot redirect an archive.
-- Replace settings atomically so a failed write cannot truncate the previous configuration.
-- Update CrawlKit to 0.19.1 and preserve symlink traversal in home-relative paths.
 - Keep local history intact when a push is rejected. Push no longer retries through an automatic rebase.
-- Ignore Git paths inherited from hooks and refuse to use a parent checkout for an incomplete archive.
+- Replace settings atomically so a failed write cannot truncate the previous configuration.
+- Use the configured backup when pushing an initialized archive for the first time. Remove a newly added origin if the push fails.
+- Clear the saved Git remote when switching archives with `init DIR` or `config set repo_path`. Keep the selected archive’s existing backup metadata.
 - Keep a contact’s original ID and recovered metadata when an import repairs damaged Markdown and updates the same contact. Stop repair if conflicting IDs cannot be distinguished.
 - Prevent text and email queries containing digits from selecting an unrelated contact by phone when adding notes or editing people.
+- Honor `--repo` and `CLAWDEX_REPO` in `init` and its preview when no directory is supplied.
+- Reject invalid archive markers before initialization and check older relative archive paths against their saved backups before syncing.
+- Ignore Git paths inherited from hooks and refuse to use a parent checkout for an incomplete archive.
+- Preserve spaces in archive names and save absolute paths so changing the working directory cannot redirect an archive.
+- Update CrawlKit to 0.19.1 and preserve symlink traversal in home-relative paths.
 - Refresh Kong to 1.17.0, YAML to 3.0.6 and x/sys to 0.51.0. Update CI tools.
 - Refresh the documentation viewer to Marked 18.4.2, highlight.js 11.13.0 and DOMPurify 3.5.2.
-- Batch main CodeQL analysis weekly while preserving PR and manual scans.
-
 - Update CrawlKit to v0.17.3 for consistency with the crawler family.
+- Run Linux Go tests and the CLI build and smoke check on one small Boat box in the `check-linux` Crabbox job.
+- Check for Go module updates weekly and give new releases a seven-day cooldown before opening routine update pull requests.
+- Batch main CodeQL analysis weekly while preserving PR and manual scans.
 
 ### Security
 
