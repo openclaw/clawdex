@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Check for Go module updates weekly and give new releases a seven-day cooldown before opening routine update pull requests.
-- Group Linux Go tests and the CLI build and smoke check in the `check-linux` Crabbox job.
+- Run Linux Go tests and the CLI build and smoke check on one small Boat box in the `check-linux` Crabbox job.
 - Reject invalid archive markers before initialization and check older relative archive paths against their saved backups before syncing.
 - Use the configured backup when pushing an initialized archive for the first time. Remove a newly added origin if the push fails.
 - Stop before pushing if an explicit Git push URL could send contacts to a different backup destination than the one configured in Clawdex.
