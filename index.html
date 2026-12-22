@@ -418,6 +418,8 @@
       .menu-button { display: inline-block; align-self: flex-start; }
       .card { padding: 44px 20px 30px; }
       .card::before { left: 18px; }
+      article :not(pre) > code { overflow-wrap: anywhere; }
+      article table { display: block; overflow-x: auto; }
     }
 
     @media (prefers-reduced-motion: reduce) {

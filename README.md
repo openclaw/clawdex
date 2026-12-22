@@ -41,7 +41,9 @@ index/
 ```
 
 Config is stored at `~/.clawdex/config.toml` by default. `--repo DIR` or
-`CLAWDEX_REPO=DIR` overrides the configured contacts repo for one run.
+`CLAWDEX_REPO=DIR` overrides the configured contacts repo for one run. Omit optional selectors
+to use defaults. Blank paths, accounts, filters and dates are rejected.
+For vCard export, choose either `--all` or `--person QUERY`.
 
 ## Examples
 

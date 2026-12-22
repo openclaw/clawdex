@@ -89,7 +89,7 @@ func TestDoctorRepairsEmptyPersonFileAndKeepsItsNotes(t *testing.T) {
 		}
 		return out.String()
 	}
-	run("init", dataRepo, "--remote", "")
+	run("init", dataRepo)
 	run("person", "add", "Ada Lovelace")
 	run("note", "add", "Ada", "--kind", "dm", "--source", "manual", "--text", "Analytical engine follow-up")
 	personPath := filepath.Join(dataRepo, "people", "ada-lovelace", "person.md")

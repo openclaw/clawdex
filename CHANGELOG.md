@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject blank archive, account, input, query and date selectors before reading or writing contacts. Refuse to export everyone when both `--person` and `--all` are supplied.
+- Keep installation commands and release tables within the mobile documentation page.
+
 - Wait seven days before Dependabot proposes routine GitHub Actions updates.
 
 ## 0.5.0 - 2026-12-21

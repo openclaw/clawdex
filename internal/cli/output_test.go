@@ -24,7 +24,7 @@ func TestExecuteJSONPlainAndStdoutBranches(t *testing.T) {
 		}
 		return out.String()
 	}
-	must("init", data, "--remote", "")
+	must("init", data)
 	must("person", "add", "Ada JSON", "--email", "json@example.com")
 	must("person", "add", "Empty Email")
 	if got := must("--json", "person", "show", "json@example.com"); !strings.Contains(got, `"name": "Ada JSON"`) {

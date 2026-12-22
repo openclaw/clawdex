@@ -31,7 +31,7 @@ func TestAppleAvatarLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, data := testPaths(t)
-			mustAppleCommand(t, cfg, "init", data, "--remote", "")
+			mustAppleCommand(t, cfg, "init", data)
 			payload := bytes.Repeat([]byte("a"), tc.size)
 			input := writeAppleFixture(t, []apple.Contact{{Identifier: "a1", FullName: "Ada", AvatarData: payload}})
 			args := []string{"import", "apple", "--input", input}
@@ -75,7 +75,7 @@ func TestAppleAvatarLimitPreservesExistingAvatarAndContinues(t *testing.T) {
 	for _, manual := range []bool{false, true} {
 		t.Run(map[bool]string{false: "apple", true: "manual"}[manual], func(t *testing.T) {
 			cfg, data := testPaths(t)
-			mustAppleCommand(t, cfg, "init", data, "--remote", "")
+			mustAppleCommand(t, cfg, "init", data)
 			input := writeAppleFixture(t, []apple.Contact{{Identifier: "a1", FullName: "Ada", AvatarData: []byte("old")}})
 			mustAppleCommand(t, cfg, "import", "apple", "--input", input, "--avatars")
 			if manual {

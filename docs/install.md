@@ -1,8 +1,8 @@
 # Install
 
 `clawdex` ships as a single Go binary. Release builds inject the tag. Tagged
-`go install` builds fall back to Go build metadata; untagged local builds report
-`dev` unless a version is injected.
+`go install` builds fall back to Go build metadata; untagged local builds can report
+a Go pseudo-version or `dev` when no version is injected.
 
 ## Homebrew (macOS, Linux)
 
