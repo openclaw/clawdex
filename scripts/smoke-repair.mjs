@@ -19,7 +19,7 @@ function run(...args) {
 }
 
 try {
-  run("init", repo, "--remote", "");
+  run("init", repo);
   const personDir = join(repo, "people", "ada");
   mkdirSync(personDir, { recursive: true });
   const person = join(personDir, "person.md");

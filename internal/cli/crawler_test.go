@@ -15,7 +15,7 @@ import (
 func TestExecuteImportContactsFromCrawler(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawler(t, "telecrawl", `{"contacts":[{"display_name":"Ada Source","phone_numbers":[" +1 555 0100 "]}]}`)
@@ -33,7 +33,7 @@ func TestExecuteImportContactsFromCrawler(t *testing.T) {
 func TestExecuteImportContactsFromCrawlerPath(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawler(t, "telecrawl", `{"contacts":[{"display_name":"Ada Path","phone_numbers":["123"]}]}`)
@@ -50,7 +50,7 @@ func TestExecuteImportContactsFromCrawlerPath(t *testing.T) {
 func TestExecuteImportContactsNoopJSONIsEmptyArray(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawler(t, "telecrawl", `{"contacts":[{"display_name":"Ada Source","phone_numbers":["+1 555 0100"]}]}`)
@@ -76,7 +76,7 @@ func TestExecuteImportContactsNoopJSONIsEmptyArray(t *testing.T) {
 func TestExecuteImportContactsDoesNotShellExpandManifestArgv(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -108,7 +108,7 @@ func TestExecuteImportContactsDoesNotShellExpandManifestArgv(t *testing.T) {
 func TestExecuteImportContactsRejectsMutatingCommand(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawlerManifest(t, "telecrawl", `{"schema_version":"crawlkit.control.v1","id":"telecrawl","display_name":"Telegram Crawl","binary":{"name":"telecrawl"},"commands":{"contact-export":{"argv":["telecrawl","--json","contacts","export"],"json":true,"mutates":true}},"privacy":{"contains_private_messages":true,"exports_secrets":false}}`, `{"contacts":[]}`)
@@ -147,7 +147,7 @@ func TestExecuteImportContactsRejectsBadManifests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, data := testPaths(t)
 			var out, errOut bytes.Buffer
-			if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+			if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 				t.Fatal(err)
 			}
 			fake := writeFakeContactCrawlerManifest(t, "telecrawl", tc.manifest, `{"contacts":[]}`)
@@ -164,7 +164,7 @@ func TestExecuteImportContactsRejectsBadManifests(t *testing.T) {
 func TestExecuteImportContactsRejectsBadPayload(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawler(t, "telecrawl", `{"contacts":[]} private junk`)
@@ -179,7 +179,7 @@ func TestExecuteImportContactsRejectsBadPayload(t *testing.T) {
 func TestExecuteImportContactsRejectsDifferentManifestBinary(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	fake := writeFakeContactCrawlerManifest(t, "telecrawl", `{"schema_version":"crawlkit.control.v1","id":"telecrawl","display_name":"Telegram Crawl","binary":{"name":"telecrawl"},"commands":{"contact-export":{"argv":["othercrawl","--json","contacts","export"],"json":true}},"privacy":{"contains_private_messages":true,"exports_secrets":false}}`, `{"contacts":[]}`)

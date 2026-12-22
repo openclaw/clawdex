@@ -7,6 +7,8 @@ Outlook, and most other address books.
 This is the *outbound* half of clawdex. [Imports](imports.md) bring the
 world in; vCard export sends a curated slice back out.
 
+Use either `--person QUERY` or `--all`. Supplying both or leaving the query blank stops the export before it opens the output file.
+
 ## Export everything
 
 ```bash

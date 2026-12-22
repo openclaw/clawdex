@@ -68,6 +68,13 @@ disable, or schedule operations; Google imports use `gog`.
 
 ## Per-run overrides
 
+Omit a selector to use its default. An empty or whitespace-only path, account,
+query, person, date or import source is a usage error, including `--remote`
+on `init`. Unset `CLAWDEX_CONFIG` and `CLAWDEX_REPO` to use defaults.
+Explicit paths take precedence over those variables. To clear a saved backup
+URL without changing the archive’s Git origin, use `clawdex config set git.remote ""`.
+
+
 ```bash
 clawdex --config /tmp/alt.toml person list
 clawdex --repo /tmp/scratch person list

@@ -24,7 +24,7 @@ func TestDoctorPreservesOversizedManualAvatar(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "avatar.png")
 	writeCLITestPNG(t, src)
 	for _, args := range [][]string{
-		{"init", data, "--remote", ""},
+		{"init", data},
 		{"person", "add", "Legacy Avatar", "--email", "legacy@example.com"},
 		{"person", "avatar", "set", "legacy@example.com", src},
 	} {
@@ -64,7 +64,7 @@ func TestExecuteEndToEndLocalCommands(t *testing.T) {
 		}
 		return out.String()
 	}
-	out := run("init", data, "--remote", "")
+	out := run("init", data)
 	if !strings.Contains(out, "repo_path:") {
 		t.Fatalf("init out = %s", out)
 	}
@@ -177,7 +177,7 @@ func TestDryRunManualAvatarRejectsUnsafeDestinationWithoutWriting(t *testing.T) 
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
 	for _, args := range [][]string{
-		{"--config", cfg, "init", data, "--remote", ""},
+		{"--config", cfg, "init", data},
 		{"--config", cfg, "person", "add", "Dry Avatar", "--email", "dry-avatar@example.com"},
 	} {
 		if err := Execute(args, &out, &errOut); err != nil {
@@ -206,7 +206,7 @@ func TestDryRunManualAvatarRejectsUnsafeDestinationWithoutWriting(t *testing.T) 
 func TestExecuteConfigJSONAndUsage(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "--json", "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "--json", "init", data}, &out, &errOut); err != nil {
 		t.Fatalf("init: %v %s", err, errOut.String())
 	}
 	var payload map[string]any
@@ -252,7 +252,7 @@ func TestExecuteConfigJSONAndUsage(t *testing.T) {
 func TestExecuteImportAppleFromFileAndGoogleViaFakeGog(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	input := filepath.Join(t.TempDir(), "apple.ndjson")
@@ -305,7 +305,7 @@ func TestExecuteImportAppleFromFileAndGoogleViaFakeGog(t *testing.T) {
 func TestExecuteGitStatusAndDryRun(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
@@ -473,7 +473,6 @@ func TestInitThroughSymlinkedHome(t *testing.T) {
 		t.Skipf("symlink: %v", err)
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("CLAWDEX_REPO", "")
 	mustRunArchive(t, cfg, "init")
 	mustRunArchive(t, cfg, "config", "set", "git.remote", t.TempDir())
 }
@@ -882,7 +881,7 @@ func TestExecuteGitPushPull(t *testing.T) {
 func TestExecuteEditorExportPersonAndRepair(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if err := Execute([]string{"--config", cfg, "person", "add", "Ada Edit", "--email", "edit@example.com"}, &out, &errOut); err != nil {
@@ -940,7 +939,7 @@ func TestExecuteEditorExportPersonAndRepair(t *testing.T) {
 func TestExecuteUsageGuards(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
@@ -986,7 +985,7 @@ func TestExecuteErrorBranchesAndNoConfigInit(t *testing.T) {
 	cfg := filepath.Join(dir, "config.toml")
 	data := filepath.Join(dir, "contacts")
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", "", "--no-config"}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data, "--no-config"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(cfg); !os.IsNotExist(err) {
@@ -1006,7 +1005,7 @@ func TestExecuteErrorBranchesAndNoConfigInit(t *testing.T) {
 	}
 	out.Reset()
 	errOut.Reset()
-	if err := Execute([]string{"--config", cfg, "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if err := Execute([]string{"--config", cfg, "config", "set", "repo_path", data}, &out, &errOut); err != nil {

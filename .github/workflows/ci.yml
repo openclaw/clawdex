@@ -119,7 +119,7 @@ jobs:
           tmp="$(mktemp -d)"
           cfg="$tmp/config.toml"
           repo="$tmp/contacts"
-          ./bin/clawdex --config "$cfg" init "$repo" --remote ""
+          ./bin/clawdex --config "$cfg" init "$repo"
           ./bin/clawdex --config "$cfg" --plain person add "CI Person" --email ci@example.com
           ./bin/clawdex --config "$cfg" --json person show ci@example.com | grep -q '"name": "CI Person"'
           ./bin/clawdex --config "$cfg" note add ci@example.com --kind note --source manual --text "release smoke"

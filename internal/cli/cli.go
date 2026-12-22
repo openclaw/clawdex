@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -69,6 +70,9 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return usageErr{err}
 	}
+	if err := validateSelectors(kctx, &root); err != nil {
+		return usageErr{err}
+	}
 	configPath := repo.ResolveConfigPath(root.Config)
 	cfg, err := repo.LoadConfig(configPath)
 	if err != nil {
@@ -101,6 +105,37 @@ func Execute(args []string, stdout, stderr io.Writer) error {
 	r.store = index.New(r.repo)
 	kctx.Bind(r)
 	return kctx.Run(r)
+}
+
+// Kong records explicit flags and environment values even when they are
+// empty. Check them before loading config or choosing a default adapter.
+func validateSelectors(ctx *kong.Context, root *CLI) error {
+	for _, f := range ctx.Flags() {
+		if !f.Set {
+			continue
+		}
+		switch f.Name {
+		case "config", "repo", "remote", "query", "person", "out", "account", "input", "from", "db", "occurred-at", "kind", "source":
+			if strings.TrimSpace(f.Target.String()) == "" {
+				return fmt.Errorf("--%s requires a non-blank value", f.Name)
+			}
+		}
+	}
+	if root.Export.VCard.All && root.Export.VCard.Person != "" {
+		return errors.New("choose either --person or --all")
+	}
+	for _, item := range ctx.Path {
+		arg := item.Positional
+		if arg == nil || strings.TrimSpace(arg.Target.String()) != "" {
+			continue
+		}
+		// Clearing the configured remote leaves the archive's Git origin alone.
+		if arg.Name == "value" && root.ConfigC.Set.Key == "git.remote" {
+			continue
+		}
+		return fmt.Errorf("<%s> must not be blank", arg.Name)
+	}
+	return nil
 }
 
 func configForArchive(cfg repo.Config, path string) (repo.Config, error) {

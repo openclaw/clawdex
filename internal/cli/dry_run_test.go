@@ -16,7 +16,7 @@ func TestGlobalDryRunLeavesFilesystemAndGitStateUntouched(t *testing.T) {
 	data := filepath.Join(dir, "contacts")
 	beforeInit := snapshotTree(t, dir)
 	var out, errOut bytes.Buffer
-	if err := Execute([]string{"--config", cfg, "--dry-run", "init", data, "--remote", ""}, &out, &errOut); err != nil {
+	if err := Execute([]string{"--config", cfg, "--dry-run", "init", data}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if after := snapshotTree(t, dir); !reflect.DeepEqual(beforeInit, after) {
@@ -143,7 +143,7 @@ func TestDryRunVCardValidatesDestinationWithoutWriting(t *testing.T) {
 	cfg, data := testPaths(t)
 	var out, errOut bytes.Buffer
 	for _, args := range [][]string{
-		{"--config", cfg, "init", data, "--remote", ""},
+		{"--config", cfg, "init", data},
 		{"--config", cfg, "person", "add", "Ada Dry Export"},
 	} {
 		if err := Execute(args, &out, &errOut); err != nil {
