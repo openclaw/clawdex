@@ -5,7 +5,7 @@ summary: "Release clawdex through the shared OpenClaw Go CLI workflow"
 # Releasing clawdex
 
 Official releases use `.github/workflows/release-unified.yml`, which calls
-`openclaw/release-workflows/.github/workflows/release-go-cli.yml@e8219d04aef4d5ce2257d8adb1625da9b6de3339`.
+`openclaw/release-workflows/.github/workflows/release-go-cli.yml@647e723d6e55a329614665b2d0ace005aace7ad1`.
 This is the same shared contract used by Wacrawl, Notcrawl, and Graincrawl.
 Releases require an annotated tag signed by the fleet release key listed in
 `.github/release-allowed-signers`. The shared workflow verifies that signature
