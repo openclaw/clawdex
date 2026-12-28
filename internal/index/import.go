@@ -32,13 +32,14 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 	if err != nil {
 		return nil, err
 	}
+	var index contactIndex
 	changes := make([]model.ImportChange, 0)
 	for _, contact := range contacts {
 		contact.Source = source
 		if strings.TrimSpace(contact.Name) == "" {
 			continue
 		}
-		idx := matchContact(people, contact, opts.MatchNames)
+		idx := index.match(people, contact, opts.MatchNames)
 		if idx < 0 {
 			p := markdown.NewPerson(contact.Name, now)
 			p.Tags = cleanList(contact.Tags)
@@ -84,6 +85,8 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 				}
 				people = append(people, p)
 			}
+			i := len(people) - 1
+			index.add(i, people[i].Emails, people[i].Phones)
 			changes = append(changes, change)
 			continue
 		}
@@ -97,7 +100,7 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 		beforeGoogle := p.Google
 		matchedContact := contact
 		if opts.TrackSources {
-			matchedContact = contactForPerson(people, idx, contact)
+			matchedContact = index.forPerson(people, idx, contact)
 		}
 		p.Tags = appendMissingStrings(p.Tags, contact.Tags)
 		p.Emails = appendMissingValues(p.Emails, matchedContact.Emails, source, model.NormalizeEmail)
@@ -133,6 +136,7 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 			}
 		}
 		people[idx] = p
+		index.add(idx, p.Emails[beforeEmails:], p.Phones[beforePhones:])
 		changes = append(changes, change)
 	}
 	if !opts.DryRun {
@@ -141,17 +145,50 @@ func (s Store) importContacts(source string, contacts []model.SourceContact, opt
 	return changes, nil
 }
 
-func contactForPerson(people []model.Person, idx int, contact model.SourceContact) model.SourceContact {
-	contact.Emails = contactValuesForPerson(people, idx, contact.Emails, model.NormalizeEmail, personHasEmail)
-	contact.Phones = contactValuesForPerson(people, idx, contact.Phones, model.NormalizePhone, personHasPhone)
-	return contact
+// Values are only added during an import. Matching needs the earliest person
+// in the current slice. Crawler attribution also needs to know whether any
+// other person owns the value, even if the first owner is the match.
+type valueOwner struct {
+	first  int
+	shared bool
 }
 
-func contactValuesForPerson(people []model.Person, idx int, values []model.ContactValue, normalize func(string) string, has func(model.Person, string) bool) []model.ContactValue {
+type valueOwners map[string]valueOwner
+
+func (owners valueOwners) add(idx int, values []model.ContactValue, normalize func(string) string) {
+	if owners == nil {
+		return
+	}
+	for _, v := range values {
+		key := normalize(v.Value)
+		if key == "" {
+			continue
+		}
+		owner, ok := owners[key]
+		if !ok {
+			owners[key] = valueOwner{first: idx}
+		} else if idx != owner.first {
+			owners[key] = valueOwner{first: min(idx, owner.first), shared: true}
+		}
+	}
+}
+
+func (owners valueOwners) match(values []model.ContactValue, normalize func(string) string) int {
+	first := -1
+	for _, v := range values {
+		if owner, ok := owners[normalize(v.Value)]; ok && (first < 0 || owner.first < first) {
+			first = owner.first
+		}
+	}
+	return first
+}
+
+func (owners valueOwners) forPerson(idx int, values []model.ContactValue, normalize func(string) string) []model.ContactValue {
 	out := make([]model.ContactValue, 0, len(values))
 	for _, value := range values {
 		key := normalize(value.Value)
-		if key == "" || valueOwnedByOtherPerson(people, idx, key, has) {
+		owner, found := owners[key]
+		if key == "" || (found && (owner.first != idx || owner.shared)) {
 			continue
 		}
 		out = append(out, value)
@@ -159,47 +196,62 @@ func contactValuesForPerson(people []model.Person, idx int, values []model.Conta
 	return out
 }
 
-func valueOwnedByOtherPerson(people []model.Person, idx int, key string, has func(model.Person, string) bool) bool {
-	for i, person := range people {
-		if i != idx && has(person, key) {
-			return true
-		}
-	}
-	return false
+type contactIndex struct {
+	emails, phones valueOwners
 }
 
-func matchContact(people []model.Person, contact model.SourceContact, matchNames bool) int {
+func (c contactIndex) add(idx int, emails, phones []model.ContactValue) {
+	c.emails.add(idx, emails, model.NormalizeEmail)
+	c.phones.add(idx, phones, model.NormalizePhone)
+}
+
+func (c *contactIndex) prepare(people []model.Person, contact model.SourceContact) {
+	// Build each index on first use. Crawler exports can be phone-only.
+	if len(contact.Emails) != 0 && c.emails == nil {
+		c.emails = make(valueOwners)
+		for i := range people {
+			c.emails.add(i, people[i].Emails, model.NormalizeEmail)
+		}
+	}
+	if len(contact.Phones) != 0 && c.phones == nil {
+		c.phones = make(valueOwners)
+		for i := range people {
+			c.phones.add(i, people[i].Phones, model.NormalizePhone)
+		}
+	}
+}
+
+func (c *contactIndex) forPerson(people []model.Person, idx int, contact model.SourceContact) model.SourceContact {
+	// An account match can skip both lookups, but the values may belong to someone else.
+	c.prepare(people, contact)
+	contact.Emails = c.emails.forPerson(idx, contact.Emails, model.NormalizeEmail)
+	contact.Phones = c.phones.forPerson(idx, contact.Phones, model.NormalizePhone)
+	return contact
+}
+
+func (c *contactIndex) match(people []model.Person, contact model.SourceContact, matchNames bool) int {
 	contact.Accounts = cleanAccounts(contact.Accounts)
-	for i, p := range people {
-		if accountsOverlap(p.Accounts, contact.Accounts) {
-			return i
-		}
-	}
-	for i, p := range people {
-		switch contact.Source {
-		case "apple":
-			if contact.ExternalID != "" && p.Apple.ID == contact.ExternalID {
-				return i
-			}
-		case "google":
-			if contact.ExternalID != "" && p.Google.Resource == contact.ExternalID {
+	if len(contact.Accounts) > 0 {
+		for i, p := range people {
+			if accountsOverlap(p.Accounts, contact.Accounts) {
 				return i
 			}
 		}
 	}
-	for i, p := range people {
-		for _, email := range contact.Emails {
-			if key := model.NormalizeEmail(email.Value); key != "" && personHasEmail(p, key) {
+	if contact.ExternalID != "" && (contact.Source == "apple" || contact.Source == "google") {
+		for i, p := range people {
+			if (contact.Source == "apple" && p.Apple.ID == contact.ExternalID) ||
+				(contact.Source == "google" && p.Google.Resource == contact.ExternalID) {
 				return i
 			}
 		}
 	}
-	for i, p := range people {
-		for _, phone := range contact.Phones {
-			if key := model.NormalizePhone(phone.Value); key != "" && personHasPhone(p, key) {
-				return i
-			}
-		}
+	c.prepare(people, contact)
+	if idx := c.emails.match(contact.Emails, model.NormalizeEmail); idx >= 0 {
+		return idx
+	}
+	if idx := c.phones.match(contact.Phones, model.NormalizePhone); idx >= 0 {
+		return idx
 	}
 	if !matchNames {
 		return -1
@@ -227,7 +279,7 @@ func sourceIdentityConflicts(p model.Person, contact model.SourceContact) bool {
 			return true
 		}
 	}
-	// matchContact already found no overlapping account, so existing accounts
+	// The account check already found no overlapping account, so existing accounts
 	// for the same service belong to a different source identity.
 	for service := range contact.Accounts {
 		if len(p.Accounts[service]) > 0 {

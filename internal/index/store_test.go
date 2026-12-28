@@ -1134,7 +1134,7 @@ func TestImportMatchesPhoneAndGoogleExternal(t *testing.T) {
 	}
 }
 
-func testRepo(t *testing.T) repo.Repo {
+func testRepo(t testing.TB) repo.Repo {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := repo.DefaultConfig()
