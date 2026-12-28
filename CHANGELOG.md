@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up contact imports by reusing email and phone matches within each batch. Shared values still match the first person and stay out of crawler attribution.
+
 ## 0.5.1 - 2026-12-22
 
 **Highlights:** With an empty archive path, Clawdex could read or change contacts in your configured repository. With both `--person` and `--all`, it could export everyone’s contact data. Clawdex now rejects both requests.
